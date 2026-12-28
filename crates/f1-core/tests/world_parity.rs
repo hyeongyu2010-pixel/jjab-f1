@@ -60,6 +60,7 @@ fn options(o: &Value) -> WorldOptions {
     WorldOptions {
         tyre_sim: false,
         warmup_lap: false,
+        weather: f1_core::weather::WeatherKind::Clear,
         mode: match o["mode"].as_str().unwrap() {
             "race" => GameMode::Race,
             "time" => GameMode::Time,

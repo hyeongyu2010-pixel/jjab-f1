@@ -7,6 +7,7 @@ use crate::ped::{Ped, PedInput};
 use crate::people;
 use crate::physics::Loc;
 use crate::vehicles::{Assist, SpecPatch, TyreId, VehicleId};
+use crate::weather::WeatherKind;
 
 /// 운전석에 앉는 사람 (`pilot`, `home`, `o.me`).
 #[derive(Debug, Clone, PartialEq)]
@@ -127,6 +128,8 @@ pub struct WorldOptions {
     pub tyre_sim: bool,
     /// 출발 전 웜업 바퀴 (레이스, 포장 서킷).
     pub warmup_lap: bool,
+    /// 오프로드 트랙의 날씨. 맑음이면 원본과 같고 다른 트랙에서는 무시한다.
+    pub weather: WeatherKind,
 }
 
 impl Default for WorldOptions {
@@ -153,6 +156,7 @@ impl Default for WorldOptions {
             p2: None,
             tyre_sim: false,
             warmup_lap: false,
+            weather: WeatherKind::Clear,
         }
     }
 }

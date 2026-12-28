@@ -214,6 +214,19 @@ pub struct Wheel {
     pub cy: f64,
     pub cz: f64,
     pub mu: f64,
+    /// 날씨 ([`crate::weather`]).
+    pub slick: Slick,
+}
+
+/// 날씨가 바퀴 하나의 접지에 주는 영향. 기본값(0)은 원본과 같다.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Slick {
+    /// 잃는 접지력 비율.
+    pub loss: f64,
+    /// 0..1: 한계 뒤에도 천천히 미끄러지는 정도.
+    pub soft: f64,
+    /// 푹신한 눈의 구름 저항.
+    pub drag: f64,
 }
 
 /// 부위별 손상 0..1 (`dm`): 앞, 뒤, 왼쪽, 오른쪽(`k`), 엔진.
@@ -427,6 +440,10 @@ pub struct Car {
     pub parked: bool,
     /// AI가 피트에 드나드는 중: 다른 차와 부딪히지 않는다.
     pub pit_lane: bool,
+    /// 바람 (m/s, x와 z).
+    pub wind: [f64; 2],
+    /// 날씨로 남은 앞길의 접지력. 맑으면 1.
+    pub road_grip: f64,
     pub kin: bool,
     pub towed: bool,
     pub wait_tow: bool,
@@ -547,6 +564,8 @@ impl Car {
             asleep: false,
             parked: false,
             pit_lane: false,
+            wind: [0.0; 2],
+            road_grip: 1.0,
             kin: false,
             towed: false,
             wait_tow: false,

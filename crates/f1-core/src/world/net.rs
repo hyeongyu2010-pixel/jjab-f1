@@ -58,8 +58,11 @@ impl World {
         options.p2 = None;
         options.tyre_sim = setup.race.cfg.tyre_sim;
         options.warmup_lap = setup.race.cfg.warmup;
+        options.weather = setup.race.cfg.weather;
         let mut w = World::empty(track, terrain, options, ctx, rng);
+        let seed = (setup.race.sd * 4_294_967_295.0) as u32;
         w.net = Some(Box::new(NetState::new(setup)));
+        w.set_weather(seed);
         w.net_populate();
         w.net_settle();
         w

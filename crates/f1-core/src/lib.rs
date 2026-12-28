@@ -24,4 +24,5 @@ pub mod track;
 pub mod track_data;
 pub mod tyre;
 pub mod vehicles;
+pub mod weather;
 pub mod world;

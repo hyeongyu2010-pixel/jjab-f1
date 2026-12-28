@@ -291,6 +291,7 @@ impl RoomCfg {
             tun: self.tun,
             tyre_sim: self.tyre_sim,
             warmup: self.warmup,
+            weather: Default::default(),
         }
     }
 }

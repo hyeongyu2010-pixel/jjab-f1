@@ -641,6 +641,11 @@ impl Driver {
         } else {
             7.6 + 6.0 * max(0.0, or(c.spec.grip, 1.0) - 0.7) / 0.3
         }) * if c.damage > 0.5 { 0.8 } else { 1.0 };
+        let ab = if c.road_grip < 1.0 {
+            ab * c.road_grip
+        } else {
+            ab
+        };
         let push = if c.fsd != 0 { c.push } else { None };
         let fs = if push.is_some() {
             1.0 + 0.4 * (c.spec.grip - 1.0)
@@ -748,7 +753,11 @@ impl Driver {
                 } else {
                     0.28
                 };
-            let l2 = hl + c.d.hl + if f1 { 0.4 } else { 0.0 } + 0.7;
+            let mut l2 = hl + c.d.hl + if f1 { 0.4 } else { 0.0 } + 0.7;
+            if c.road_grip < 1.0 {
+                // 미끄러우면 거리를 더 둔다
+                l2 += (1.0 - c.road_grip) * 7.0;
+            }
             if g0.abs() < 24.0 && dl.abs() < 9.0 {
                 self.close = true;
             }
@@ -1208,6 +1217,15 @@ impl Driver {
             vt = min(
                 vt,
                 crate::world::grip_limit(t, &self.prof, j % n, wear_k, decel),
+            );
+        }
+        if c.road_grip < 1.0 {
+            // 날씨: 코너 속도는 접지력의 제곱근 남짓, 제동은 접지력만큼
+            let k = c.road_grip.powf(0.6);
+            let decel = if f1 { 16.0 } else { 6.0 };
+            vt = min(
+                vt * k,
+                crate::world::grip_limit(t, &self.prof, j % n, k, decel * k),
             );
         }
         self.v_t = vt;

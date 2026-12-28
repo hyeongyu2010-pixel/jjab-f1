@@ -43,6 +43,8 @@ pub struct SimTyres {
     pub wear_k: f64,
     /// 웜업 바퀴: 천천히 달려도 데워지게 한다.
     pub warming: bool,
+    /// 비와 눈이 타이어를 식히는 정도.
+    pub chill: f64,
 }
 
 /// 온도 상태 (HUD).
@@ -137,7 +139,7 @@ impl SimTyres {
         if self.warming {
             target = (target + 14.0).min(opt + 5.0);
         }
-        target = REST_TEMP + (target - REST_TEMP) * moving;
+        target = REST_TEMP + (target - REST_TEMP) * moving - self.chill;
         // 웜업 중 자리에 선 차는 식지 않는다
         if self.warming && moving == 0.0 {
             return;
@@ -173,6 +175,7 @@ impl TyreModel {
                 race_m,
                 wear_k: 1.0,
                 warming: false,
+                chill: 0.0,
             }),
             ..TyreModel::original()
         }

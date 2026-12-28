@@ -50,6 +50,7 @@ fn race() -> NetRace {
             tun: false,
             tyre_sim: false,
             warmup: false,
+            weather: f1_core::weather::WeatherKind::Clear,
         },
     }
 }

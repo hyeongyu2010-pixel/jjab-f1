@@ -157,6 +157,12 @@ impl Car {
         acc.add_at(0.0, 0.12, 0.0, -fx * drag, -fy * drag, -fz * drag);
         let ys = 0.5 * RHO * spd * v_r * 1.6;
         acc.add_at(0.0, 0.1, 0.75, -rx * ys, -ry * ys, -rz * ys);
+        // 바람: 눈보라에서 살짝 밀린다
+        if self.wind != [0.0; 2] {
+            let [wx, wz] = self.wind;
+            let k = 0.5 * RHO * m::hypot2(wx, wz) * 2.6;
+            acc.add_at(0.0, 0.1, 0.25, wx * k, 0.0, wz * k);
+        }
         // 자율주행: 언덕에서 뜨면 눌러 붙인다
         if self.fsd != 0 && self.push.is_some() && spd > 25.0 {
             let g = self.wh.iter().filter(|w| w.fz > 50.0).count() as f64;
@@ -637,12 +643,19 @@ impl Car {
                     } else {
                         0.6 + 0.4 * dm.r
                     };
+            let slick = w.slick;
+            if slick.loss != 0.0 {
+                mu *= 1.0 - slick.loss;
+            }
+            // 미끄러운 노면: 최대 접지의 미끄럼이 넓고 그 뒤로 덜 떨어진다
+            let wide = 1.0 + 0.8 * slick.soft;
+            let hold = gp.hold + (1.0 - gp.hold) * 0.75 * slick.soft;
             if self.lost[i] {
                 mu *= 0.28;
                 self.scrape = m::min(1.0, self.scrape + dt * spd * 0.6);
             }
             w.mu = mu;
-            let slip_angle = vlat / vref / tan_peak();
+            let slip_angle = vlat / vref / (tan_peak() * wide);
             let tsy = m::clamp(slip_angle, -8.0, 8.0)
                 * if dz > 0.01 && !fr {
                     1.0 - dz * m::max(0.0, 1.0 - 2.6 / m::max(2.6, m::abs(slip_angle)))
@@ -651,14 +664,10 @@ impl Car {
                 };
             w.sy += (tsy - w.sy) * (1.0 - m::exp(-m::max(av, 4.0) * dt / 0.28)); // 이완 길이
             let kap0 = (w.om * rw - vlong) / vref;
-            let kr0 = kap0 / KP;
+            let kr0 = kap0 / (KP * wide);
             let s0 = m::sqrt(kr0 * kr0 + w.sy * w.sy) + 1e-6;
             let mv = mf(s0) * mfn;
-            let mh = if s0 > 1.0 {
-                mv + (1.0 - mv) * gp.hold
-            } else {
-                mv
-            };
+            let mh = if s0 > 1.0 { mv + (1.0 - mv) * hold } else { mv };
             let sec = n * mu * mh / s0;
             // 할선 강성
             let kb = if kap0 < 0.0 {
@@ -677,7 +686,7 @@ impl Car {
                 drv = e_t * 0.2 * m::clamp(1.0 - (w.kap - KP * 1.3) * 5.0, 0.05, 1.0);
             }
             let inertia = if fr { 1.05 } else { ir };
-            let cs = sec * MUX * kb * m::or(s.mx.unwrap_or(f64::NAN), 1.0) / KP / vref;
+            let cs = sec * MUX * kb * m::or(s.mx.unwrap_or(f64::NAN), 1.0) / (KP * wide) / vref;
             let sdg = SURF_DRAG[surf] + (SURF_DRAG_OFF[surf] - SURF_DRAG[surf]) * of;
             let rr = n * (0.011 + sdg) * rw;
             let mut om = (w.om + dt / inertia * (drv + rw * cs * vlong))
@@ -716,6 +725,9 @@ impl Car {
                 f_long -= dg;
             }
             f_long -= m::clamp(vlong, -1.0, 1.0) * n * 0.011;
+            if slick.drag != 0.0 {
+                f_long -= n * slick.drag * m::clamp(vlong / 4.0, -1.0, 1.0);
+            }
             w.fx = f_long;
             w.fy = f_lat;
             w.slip = s0;

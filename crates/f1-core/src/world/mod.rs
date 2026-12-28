@@ -24,6 +24,7 @@ mod service;
 mod types;
 mod tyres;
 mod warmup;
+mod weather;
 
 use std::sync::Arc;
 
@@ -44,6 +45,7 @@ use crate::terrain::Terrain;
 use crate::tow::Tow;
 use crate::track::Track;
 use crate::vehicles::{base_spec, SpecPatch, TyreId, VehicleId, CHEAT};
+use crate::weather::{WeatherKind, WeatherState};
 
 /// 게임 틱 (s).
 pub const TICK: f64 = 1.0 / 125.0;
@@ -144,6 +146,7 @@ pub struct World {
     acc: f64,
     /// 웜업 바퀴를 시작하고 지난 시간.
     warm_t: f64,
+    weather: Option<Box<WeatherState>>,
     pub tk: u64,
     pub phase: Phase,
     /// 켜진 출발등 수.
@@ -195,6 +198,9 @@ impl World {
         rng: Rng,
     ) -> World {
         let mut w = World::empty(track, terrain, options, ctx, rng);
+        // 경기의 난수를 쓰지 않고 씨앗만 얻는다
+        let seed = (w.rng.clone().next_f64() * 4_294_967_295.0) as u32;
+        w.set_weather(seed);
         w.populate();
         w.settle();
         w
@@ -226,6 +232,7 @@ impl World {
             race_t: 0.0,
             acc: 0.0,
             warm_t: 0.0,
+            weather: None,
             tk: 0,
             phase: Phase::Grid,
             lights: 0,
@@ -722,6 +729,9 @@ impl World {
         }
         if self.tk % 3 == 0 {
             self.wake();
+        }
+        if self.weather.is_some() {
+            self.weather_tick(h);
         }
         let n = round(h / STEP) as usize;
         for _ in 0..n {

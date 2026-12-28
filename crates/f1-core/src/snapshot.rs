@@ -267,6 +267,8 @@ pub struct NetConfig {
     /// 웜업 바퀴. 방장은 [`crate::world::World::net_warmup_done`]이 참이 되거나
     /// 건너뛴 뒤에 [`NetRace::go`]를 정한다.
     pub warmup: bool,
+    /// 방장이 고른 날씨. 모두 [`NetRace::sd`]를 씨앗으로 만든다.
+    pub weather: crate::weather::WeatherKind,
 }
 
 #[derive(Debug, Clone, PartialEq)]
