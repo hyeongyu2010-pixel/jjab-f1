@@ -776,7 +776,12 @@ impl App {
                 view.damage = race.damage as f32;
             }
             view.warp = warp as f32;
-            view.fade = 1. - w.tow.as_ref().map_or(0., |t| t.fade) as f32;
+            // only the view of the player being towed fades
+            let second = w.players.get(1).and_then(|p| p.car);
+            let second = second.and_then(|id| w.index_of(id));
+            let tow = w.tow.as_ref();
+            let tow = tow.filter(|t| (Some(t.c) == second) == (n == 1));
+            view.fade = 1. - tow.map_or(0., |t| t.fade) as f32;
             eyes.push(Eye {
                 camera: view.camera,
                 inside: rig.inside(w, n),
