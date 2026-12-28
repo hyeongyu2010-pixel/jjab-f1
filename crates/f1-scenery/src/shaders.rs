@@ -12,6 +12,12 @@ pub fn source(shader: Shader) -> Option<&'static str> {
     Some(match shader {
         Shader::Road => include_str!("shaders/road.wgsl"),
         Shader::Terrain => include_str!("shaders/terrain.wgsl"),
+        Shader::Ad => include_str!("shaders/ad.wgsl"),
+        Shader::Crowd => include_str!("shaders/crowd.wgsl"),
+        Shader::Leaf => include_str!("shaders/leaf.wgsl"),
+        Shader::Mountains => include_str!("shaders/mountains.wgsl"),
+        Shader::Water => include_str!("shaders/water.wgsl"),
+        Shader::Grass => include_str!("shaders/grass.wgsl"),
         _ => return None,
     })
 }

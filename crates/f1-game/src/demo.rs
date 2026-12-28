@@ -31,6 +31,8 @@ pub struct DemoOptions {
     /// Only the objects of the three.js comparison page.
     pub plain: bool,
     pub auto_resolution: bool,
+    /// Depth of field and a fast orbit for motion blur.
+    pub effects: bool,
 }
 
 impl Default for DemoOptions {
@@ -43,6 +45,7 @@ impl Default for DemoOptions {
             ui: true,
             plain: false,
             auto_resolution: false,
+            effects: false,
         }
     }
 }
@@ -567,7 +570,9 @@ impl Game for Demo {
         }
 
         // Fixed viewpoint for captures, a slow orbit otherwise.
-        let angle = if self.options.capture.is_some() {
+        let angle = if self.options.effects {
+            0.25 + (time - 2.) * 0.9
+        } else if self.options.capture.is_some() {
             0.25
         } else {
             0.25 + time * 0.15
@@ -586,6 +591,7 @@ impl Game for Demo {
         r.views.clear();
         r.views.push(View {
             camera,
+            dof: self.options.effects.then_some([0.012, 12.]),
             ..Default::default()
         });
         if self.options.split != Split::None {

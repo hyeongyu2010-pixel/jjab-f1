@@ -12,13 +12,20 @@
 // Helpers for the parts still being ported.
 #![allow(dead_code)]
 
+mod backdrop;
+mod barriers;
 mod builder;
 pub mod canvas;
+pub mod grass;
 mod laps;
+mod pit;
 pub mod prims;
 mod road;
 pub mod shaders;
+mod stands;
+mod strip;
 pub mod tex;
+mod trees;
 mod types;
 
 use builder::Builder;
@@ -34,7 +41,17 @@ pub struct Scene {
     pub groups: Vec<InstanceGroup>,
     pub materials: Vec<Material>,
     pub textures: Vec<Texture>,
+    /// Grass tuft drawn for [grass::cell] instances, unless grass is off.
+    pub grass: Option<Lod>,
+    /// The five start light materials, left to right; lit means
+    /// `emissive = LAMP_ON`.
+    pub lamps: Vec<MaterialId>,
+    /// Emissive map of the trackside screen ([`canvas::leaderboard`]).
+    pub board: Option<TextureId>,
 }
+
+/// Linear emissive of a lit start light (`#ff1204` at intensity 9).
+pub const LAMP_ON: [f32; 3] = [9.0, 0.054, 0.036];
 
 impl Scene {
     /// Triangles of chunks and of every instance at its nearest LOD.
@@ -62,10 +79,29 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
     });
     road::road(&mut b, &prof);
     road::terrain(&mut b);
+    b.tex(canvas::ads(detail.aniso));
+    // Walled circuits are the off-road tracks.
+    let walled = track.meta.wall.is_some();
+    if !walled {
+        barriers::barriers(&mut b);
+    }
+    stands::stands(&mut b);
+    if !walled {
+        pit::pit(&mut b);
+    }
+    let props = pit::props(&mut b, &prof);
+    pit::paints(&mut b);
+    trees::trees(&mut b);
+    backdrop::backdrop(&mut b);
+    backdrop::landmark(&mut b);
+    let grass = (detail.grass > 0.0).then(|| grass::lod(&mut b));
     Scene {
         chunks: b.chunks,
         groups: b.groups,
         materials: b.materials,
         textures: b.textures,
+        grass,
+        lamps: props.lamps,
+        board: Some(props.board),
     }
 }

@@ -107,26 +107,29 @@ index 6c8d7d2..09e38e2 100644
          if result == 0 {
              Ok(stats)
 diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
-index 58d760f..05e0c90 100644
+index 58d760f..207671c 100644
 --- a/crates/engine/src/lib.rs
 +++ b/crates/engine/src/lib.rs
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,10 @@
  //! Shared game-facing SDK. Time and input originate at the host boundary.
 -#![cfg_attr(not(any(feature = "std", all(windows, feature = "host"))), no_std)]
 +#![cfg_attr(
-+    not(any(feature = "std", all(any(windows, target_os = "macos"), feature = "host"))),
++    not(any(
++        feature = "std",
++        all(any(windows, target_os = "macos"), feature = "host")
++    )),
 +    no_std
 +)]
  #![deny(unsafe_op_in_unsafe_fn)]
  extern crate alloc;
-@@ -11,4 +14,6 @@ pub use scene;
+@@ -11,4 +17,6 @@ pub use scene;
  pub mod assets;
  pub mod diagnostics;
 +#[cfg(all(any(windows, target_os = "macos"), feature = "host"))]
 +pub mod gpu;
  pub mod graphics;
  pub mod host;
-@@ -33,5 +38,5 @@ pub mod ui;
+@@ -33,5 +41,5 @@ pub mod ui;
  #[cfg(all(feature = "host", target_family = "wasm"))]
  mod web;
 -#[cfg(all(windows, feature = "host"))]
@@ -309,19 +312,19 @@ index 56d801c..00c3fc6 100644
      fn picture(&self) -> Picture<'_> {
          if !self.rendering {
 diff --git a/crates/engine/src/windows_gpu.rs b/crates/engine/src/windows_gpu.rs
-index c7e5e7b..653a296 100644
+index c7e5e7b..2a47a67 100644
 --- a/crates/engine/src/windows_gpu.rs
 +++ b/crates/engine/src/windows_gpu.rs
 @@ -1,9 +1,19 @@
++use crate::gpu::{GpuFrame, SharedGpuRenderer};
  use crate::host::FrameSample;
 -#[cfg(feature = "3d")]
 +#[cfg(all(windows, feature = "3d"))]
  use crate::windows_world::{WorldFrame, WorldRenderer};
 -use core::{cell::Cell, ffi::c_void, num::NonZeroIsize};
-+use crate::gpu::{GpuFrame, SharedGpuRenderer};
-+use core::{cell::Cell, ffi::c_void};
 +#[cfg(windows)]
 +use core::num::NonZeroIsize;
++use core::{cell::Cell, ffi::c_void};
 +#[cfg(windows)]
  use raw_window_handle::{
      RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
