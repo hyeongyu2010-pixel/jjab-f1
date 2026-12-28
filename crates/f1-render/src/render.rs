@@ -5,6 +5,7 @@ use crate::gpu::{ground_color, Globals, Gpu, DEPTH, HDR};
 use crate::material::{mip_chain, Blend, Material, TextureData};
 use crate::mesh::{Extra, MeshData, Skin, Vertex};
 use crate::post::{Post, PostUniform, Targets};
+use crate::probe::{face_camera, Probe, PROBE_VIEW};
 use crate::scene::{world_bounds, Arena, InstanceRaw, MeshEntry, MeshGpu, TextureEntry};
 use crate::sky::{self, Baked, Look};
 use crate::{RenderTarget, Renderer, Split, Stats, View};
@@ -214,6 +215,9 @@ pub(crate) struct State {
     post: Option<Post>,
     sky: Option<SkyState>,
     shadow: Option<ShadowMap>,
+    probe: Option<Probe>,
+    /// Globals of the six cube faces, then of the views that sample the cube.
+    probe_binds: Vec<wgpu::BindGroup>,
     targets: Option<Targets>,
     views: Vec<ViewState>,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
@@ -286,6 +290,8 @@ impl State {
             post: None,
             sky: None,
             shadow: None,
+            probe: None,
+            probe_binds: Vec::new(),
             targets: None,
             views: Vec::new(),
             pipelines: HashMap::new(),
@@ -925,6 +931,19 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
         });
         state.views.clear();
     }
+    let level = Probe::level(q.reflections);
+    if level == 0 || r.probe.is_none() {
+        if state.probe.take().is_some() {
+            state.views.clear();
+        }
+    } else if state
+        .probe
+        .as_ref()
+        .is_none_or(|p| p.level != level || p.samples != samples)
+    {
+        state.probe = Some(Probe::new(gpu, level, samples));
+        state.views.clear();
+    }
     if state.aniso != q.aniso {
         state.aniso = q.aniso;
         state.samplers.clear();
@@ -943,7 +962,9 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
             .enumerate()
             .map(|(i, buffer)| {
                 let map = if i == 0 { shadow } else { &gpu.no_shadow };
-                gpu.globals_bind(buffer, map, &sky.env, &sky.panorama)
+                let cube = state.probe.as_ref().filter(|_| i == 0);
+                let cube = cube.map_or(&gpu.no_probe, |p| &p.cube);
+                gpu.globals_bind(buffer, map, &sky.env, &sky.panorama, cube)
             })
             .collect();
         state.views.push(ViewState {
@@ -951,6 +972,18 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
             binds,
             post: gpu.empty_buffer(size_of::<PostUniform>() as u64, wgpu::BufferUsages::UNIFORM),
             previous: None,
+        });
+    }
+
+    if state.views.len() == r.views.len() {
+        // The faces see the first view's shadows but not the cube itself.
+        state.probe_binds = state.probe.as_ref().map_or(Vec::new(), |p| {
+            p.globals
+                .iter()
+                .map(|buffer| {
+                    gpu.globals_bind(buffer, shadow, &sky.env, &sky.panorama, &gpu.no_probe)
+                })
+                .collect()
         });
     }
 
@@ -1070,6 +1103,58 @@ fn scene_pass<'a>(
     })
 }
 
+/// Redraw this frame's faces of the reflection cube.
+fn probe_passes(
+    encoder: &mut wgpu::CommandEncoder,
+    r: &Renderer,
+    state: &State,
+    faces: &[(usize, ViewList)],
+    stats: &mut Stats,
+) {
+    let Some(probe) = &state.probe else {
+        return;
+    };
+    for (face, list) in faces {
+        let (view, resolve) = match &probe.multisampled {
+            Some(ms) => (ms, Some(&probe.faces[*face])),
+            None => (&probe.faces[*face], None),
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("probe"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: resolve,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: if resolve.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &probe.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &state.probe_binds[*face], &[]);
+        pass.set_bind_group(2, &state.bones_bind, &[]);
+        draw_batches(&mut pass, r, state, &list.opaque, stats);
+        pass.set_pipeline(state.dome.as_ref().expect("dome"));
+        pass.draw(0..3, 0..1);
+        draw_batches(&mut pass, r, state, &list.transparent, stats);
+    }
+}
+
 fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView) {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("clear"),
@@ -1176,7 +1261,8 @@ fn frame(
                 q.shadow_far,
                 q.shadow_size,
             );
-            let base = globals(r, state, view, aspect, &cascade_list);
+            let mut base = globals(r, state, view, aspect, &cascade_list);
+            base.fog_sun[3] = f32::from(u8::from(state.probe.is_some()));
             let vs = &state.views[i];
             state
                 .gpu
@@ -1191,6 +1277,40 @@ fn frame(
                     .write_buffer(&vs.globals[1 + c], 0, bytemuck::bytes_of(&g));
             }
             lists.push(collect(r, i, view, aspect, &cascade_list, &mut instances));
+        }
+        let mut faces = Vec::new();
+        let due = state.probe.as_mut().map_or(Vec::new(), Probe::advance);
+        if let (Some(position), false) = (r.probe, due.is_empty()) {
+            let main = r.views[0].camera;
+            let cascade_list =
+                cascades(&main, aspect, sun, q.cascades, q.shadow_far, q.shadow_size);
+            for face in due {
+                let view = View {
+                    camera: face_camera(position, face),
+                    ..View::default()
+                };
+                let mut g = globals(r, state, &view, 1., &[]);
+                // The shadow matrices expect positions relative to the main camera.
+                let shift = Mat4::from_translation((position - main.position).as_vec3());
+                g.shadow = [
+                    cascade_list.len() as f32,
+                    view.camera.near,
+                    main.far.min(q.shadow_far),
+                    q.shadow_size as f32,
+                ];
+                for (i, c) in cascade_list.iter().enumerate() {
+                    g.cascade[i] = [c.breaks[0], c.breaks[1], c.normal_bias, 0.];
+                    g.shadow_matrix[i] = (c.matrix * shift).to_cols_array_2d();
+                }
+                let probe = state.probe.as_ref().expect("probe");
+                state
+                    .gpu
+                    .queue
+                    .write_buffer(&probe.globals[face], 0, bytemuck::bytes_of(&g));
+                let bit = PROBE_VIEW.trailing_zeros() as usize;
+                let list = collect(r, bit, &view, 1., &[], &mut instances);
+                faces.push((face, list));
+            }
         }
         state.instances.write(
             &state.gpu,
@@ -1208,6 +1328,7 @@ fn frame(
         // Pipelines used this frame.
         let keys: Vec<PipelineKey> = lists
             .iter()
+            .chain(faces.iter().map(|(_, l)| l))
             .flat_map(|l| {
                 l.opaque
                     .iter()
@@ -1299,6 +1420,9 @@ fn frame(
                 pass.set_bind_group(0, &vs_binds[1 + c], &[]);
                 pass.set_bind_group(2, &state.bones_bind, &[]);
                 draw_batches(&mut pass, r, state, batches, &mut stats);
+            }
+            if i == 0 {
+                probe_passes(target.encoder, r, state, &faces, &mut stats);
             }
             let targets = state.targets.as_ref().expect("targets");
             {

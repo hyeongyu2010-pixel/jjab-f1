@@ -15,6 +15,7 @@ mod gpu;
 pub mod material;
 pub mod mesh;
 mod post;
+mod probe;
 pub mod quality;
 mod render;
 mod scene;
@@ -26,6 +27,7 @@ pub use canvas::{Canvas2d, Color, FontId, ImageId, LineCap, LineJoin, Paint, Pat
 pub use glam::{self, DMat4, DVec3, Mat4, Vec2, Vec3, Vec4};
 pub use material::{Blend, Material, MaterialId, ShaderId, TextureData, TextureId};
 pub use mesh::{Extra, MeshData, Skin, Vertex};
+pub use probe::PROBE_VIEW;
 pub use quality::Quality;
 pub use scene::{DrawItem, Instance, InstanceSetId, Lod, MeshId};
 pub use sky::Look;
@@ -121,6 +123,9 @@ pub struct Renderer {
     set_draws: Vec<(InstanceSetId, u8)>,
     bones: Vec<[[f32; 4]; 4]>,
 
+    /// Centre of the reflection cube (the player's car), when the quality
+    /// preset has reflections.
+    pub probe: Option<DVec3>,
     /// One view, or two for split screen.
     pub views: Vec<View>,
     pub split: Split,
@@ -157,6 +162,7 @@ impl Renderer {
             skinned: Vec::new(),
             set_draws: Vec::new(),
             bones: Vec::new(),
+            probe: None,
             views: vec![View::default()],
             split: Split::None,
             look: Look::default(),

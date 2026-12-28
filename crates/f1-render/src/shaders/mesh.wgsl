@@ -6,6 +6,8 @@
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
 @group(0) @binding(3) var env_map: texture_2d<f32>;
 @group(0) @binding(4) var env_sampler: sampler;
+// The reflection cube of `Renderer::probe`, valid when g.fog_sun.w is 1.
+@group(0) @binding(7) var probe_map: texture_cube<f32>;
 
 struct MaterialU {
     color: vec4f,
@@ -79,6 +81,12 @@ struct Surface {
     clearcoat_roughness: f32,
     unlit: bool,          // output base.rgb + emissive
     fog: bool,
+    clearcoat_normal: vec3f,   // starts as the unmapped normal
+    diffuse_scale: vec3f,      // scales the environment's diffuse light
+    specular_scale: f32,       // and its reflection
+    clearcoat_scale: f32,      // and its clearcoat reflection
+    specular_override: vec4f,  // rgb replaces the reflection by a
+    clearcoat_override: vec4f,
 }
 
 @vertex
@@ -158,6 +166,14 @@ fn make_surface(i: VsOut, front: bool) -> Surface {
         n = normalize(tangent * (map_n.x * scale) + bitangent * (map_n.y * scale) + n * map_n.z);
     }
     s.normal = n;
+    s.clearcoat_normal = normalize(i.normal) * face;
+    if flag(FLAG_FLAT) {
+        s.clearcoat_normal = normalize(face_cross);
+        if dot(s.clearcoat_normal, i.world) > 0.0 { s.clearcoat_normal = -s.clearcoat_normal; }
+    }
+    s.diffuse_scale = vec3f(1.0);
+    s.specular_scale = 1.0;
+    s.clearcoat_scale = 1.0;
     s.roughness = m.emissive_rough.w;
     s.metalness = m.params.x;
     s.emissive = m.emissive_rough.rgb;
@@ -324,17 +340,21 @@ fn fs_main(i: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
             let nv = saturate(dot(n, v));
             indirect_specular *= saturate(pow(nv + s.ao, exp2(-16.0 * roughness - 1.0)) - 1.0 + s.ao);
         }
+        indirect_diffuse *= s.diffuse_scale;
+        indirect_specular = mix(indirect_specular * s.specular_scale, s.specular_override.rgb, s.specular_override.a);
         color = direct + indirect_diffuse + indirect_specular + s.emissive;
 
         if s.clearcoat > 0.0 {
             let cr = min(max(s.clearcoat_roughness, 0.0525) + geometry_roughness, 1.0);
             let f0cc = vec3f(0.04);
-            let cc_direct = saturate(dot(geometry, l)) * sun * brdf_ggx(l, v, geometry, f0cc, 1.0, cr);
-            var rv = reflect(-v, geometry);
-            rv = normalize(mix(rv, geometry, cr * cr));
-            let cc_fab = dfg_approx(geometry, v, cr);
-            let cc_indirect = texture_cube_uv(env_map, env_sampler, rv, cr) * env * (f0cc * cc_fab.x + cc_fab.y);
-            let fcc = f_schlick(f0cc, 1.0, saturate(dot(geometry, v)));
+            let cn = s.clearcoat_normal;
+            let cc_direct = saturate(dot(cn, l)) * sun * brdf_ggx(l, v, cn, f0cc, 1.0, cr);
+            var rv = reflect(-v, cn);
+            rv = normalize(mix(rv, cn, cr * cr));
+            let cc_fab = dfg_approx(cn, v, cr);
+            var cc_indirect = texture_cube_uv(env_map, env_sampler, rv, cr) * env * (f0cc * cc_fab.x + cc_fab.y);
+            cc_indirect = mix(cc_indirect * s.clearcoat_scale, s.clearcoat_override.rgb, s.clearcoat_override.a);
+            let fcc = f_schlick(f0cc, 1.0, saturate(dot(cn, v)));
             color = color * (1.0 - s.clearcoat * fcc) + (cc_direct + cc_indirect) * s.clearcoat;
         }
     }

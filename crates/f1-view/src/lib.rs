@@ -2,5 +2,7 @@
 
 pub mod cars;
 pub mod people;
+pub mod ropes;
 pub mod scenery;
 pub mod upload;
+pub mod world;

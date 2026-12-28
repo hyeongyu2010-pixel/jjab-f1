@@ -9,14 +9,17 @@ use f1_core::circuits::circuit;
 use f1_core::ped::Ped;
 use f1_core::people::DRIVERS;
 use f1_core::physics::{Car, Dent, DentKind, DriverKind};
+use f1_core::rope::{Rope, RopeState};
 use f1_core::vehicles::{SpecPatch, TyreId, VehicleId};
 use f1_core::world::Pilot;
 use f1_gen::carview::DashInfo;
 use f1_render::glam::{DMat4, DVec3};
 use f1_render::material::hex_linear;
+use f1_render::PROBE_VIEW;
 use f1_render::{Camera, Look, Material, MeshData, Quality, RenderTarget, Renderer, Vertex};
 use f1_view::cars::{CarLook, CarView, Frame, Garage};
 use f1_view::people::{DriverLook, HumanView, People};
+use f1_view::ropes::{RopeAssets, RopeView};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const W: u32 = 720;
@@ -323,8 +326,50 @@ fn car_shots(s: &mut Stage, garage: &mut Garage, people: &mut People, id: Vehicl
 
     car.dents = dents(&car);
     drive(s, garage, &mut view, &car, "damaged", front, to, 34.0)?;
+    car.dents.clear();
+    mirror_shot(s, garage, &car)?;
     view.remove(&mut s.r);
     garage.clear_debris(&mut s.r);
+    Ok(())
+}
+
+/// The reflection cube, the tow rope and the hook marker.
+fn mirror_shot(s: &mut Stage, garage: &mut Garage, car: &Car) -> Result<()> {
+    // the gold car is all mirror
+    let mut look = CarLook::new(car.kind);
+    look.cheat = true;
+    let mut view = CarView::new(garage, &mut s.r, car, &look);
+    let key = car.kind.key();
+    let mut other = parked(VehicleId::ALL[1]);
+    other.p = [-3.6, other.p[1], -1.0];
+    let mut second = CarView::new(garage, &mut s.r, &other, &CarLook::new(other.kind));
+    let assets = RopeAssets::new(&mut s.r);
+    let mut rope = RopeView::default();
+    let mut line = Rope::new(0, car, &other);
+    line.k = RopeState::On;
+    line.point_a(car);
+    line.point_b(&other);
+    line.len = 8.0;
+    view.set_reflect(&mut s.r, true);
+    s.r.probe = Some(DVec3::from_array(car.p) + DVec3::new(0.0, 0.45, 0.0));
+    let eye = DVec3::new(3.4, 2.1, -6.4);
+    let target = DVec3::new(-1.2, 0.5, 0.0);
+    s.shot(&format!("{key}_mirror"), eye, target, 40.0, &mut |r| {
+        let frame = Frame {
+            camera: eye,
+            mine: true,
+            ..Default::default()
+        };
+        view.update(garage, r, car, frame);
+        second.update(garage, r, &other, frame);
+        rope.update(r, &assets, &line, 1.0 / 60.0);
+        let camera = r.views[0].camera;
+        assets.aim(r, &other, &camera, 0.0, !PROBE_VIEW);
+    })?;
+    s.r.probe = None;
+    view.remove(&mut s.r);
+    second.remove(&mut s.r);
+    rope.remove(&mut s.r);
     Ok(())
 }
 

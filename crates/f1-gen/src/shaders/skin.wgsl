@@ -4,8 +4,8 @@
 //   user[1]  hair.rgb, brow amount (0.7 + brow * 0.6)
 //   user[2]  iris.rgb, 1 when bald
 // Eyes and lids are drawn double sided.
-// The warm light wrap is exact; the sheen is the sun's lobe only (unshadowed).
-// Not ported: the tint of the indirect diffuse (1.1, 0.97, 0.93).
+// The warm light wrap and indirect tint are exact; the sheen is the sun's lobe
+// only (unshadowed).
 
 fn hu_ss(a: f32, b: f32, x: f32) -> f32 {
     let t = clamp((x - a) / (b - a), 0.0, 1.0);
@@ -136,6 +136,7 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     (*s).roughness = rough;
 
     if rough > 0.2 {
+        (*s).diffuse_scale = vec3f(1.1, 0.97, 0.93);
         let n = (*s).normal;
         // i.world is camera relative
         let v = normalize(-i.world);

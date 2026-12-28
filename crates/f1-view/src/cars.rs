@@ -18,6 +18,7 @@ use f1_gen::roadcars::{design, draw_atlas};
 use f1_render::glam::{DMat3, DMat4, DQuat, DVec3};
 use f1_render::{
     Blend, DrawItem, Instance, Material, MaterialId, MeshId, Renderer, ShaderId, TextureId,
+    PROBE_VIEW,
 };
 
 use crate::upload;
@@ -342,6 +343,8 @@ pub struct CarView {
     fixed: u32,
     previous: Option<([f64; 3], [f64; 4], [f64; 4])>,
     dash: Dash,
+    /// The player's car mirrors `Renderer::probe` and is left out of it.
+    reflects: bool,
     inside: bool,
     root: DMat4,
     pose: Option<Pose>,
@@ -420,6 +423,7 @@ impl CarView {
             deformed: None,
             fixed: car.fixed,
             previous: None,
+            reflects: false,
             dash: Dash {
                 texture: None,
                 count: 0,
@@ -439,6 +443,16 @@ impl CarView {
         }
         if let Some(t) = self.dash.texture {
             r.remove_texture(t);
+        }
+    }
+
+    /// Marks the car the reflection cube is centred on.
+    pub fn set_reflect(&mut self, r: &mut Renderer, reflects: bool) {
+        self.reflects = reflects;
+        for id in self.materials {
+            if let Some(m) = r.material_mut(id) {
+                m.user[7][3] = f32::from(u8::from(reflects));
+            }
         }
     }
 
@@ -606,7 +620,11 @@ impl CarView {
                     color: [1.0; 4],
                     param,
                 },
-                views: f.views,
+                views: if self.reflects {
+                    f.views & !PROBE_VIEW
+                } else {
+                    f.views
+                },
             });
         };
         let own = |slot: usize, shared: Option<MeshId>| {

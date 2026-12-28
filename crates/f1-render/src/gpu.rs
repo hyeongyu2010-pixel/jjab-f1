@@ -54,6 +54,7 @@ pub(crate) struct Gpu {
     pub black: wgpu::TextureView,
     /// 1x1 depth array, bound while the shadow map is being rendered.
     pub no_shadow: wgpu::TextureView,
+    pub no_probe: wgpu::TextureView,
 }
 
 const fn entry(
@@ -114,6 +115,7 @@ impl Gpu {
                 entry(4, fragment, FILTERING),
                 entry(5, fragment, texture(FLOAT, Dim::D2)),
                 entry(6, fragment, FILTERING),
+                entry(7, fragment, texture(FLOAT, Dim::Cube)),
             ],
         });
         let mut material = vec![entry(0, both, UNIFORM)];
@@ -209,6 +211,26 @@ impl Gpu {
             white: white.create_view(&Default::default()),
             black: black.create_view(&Default::default()),
             no_shadow,
+            no_probe: device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("no probe"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 6,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: HDR,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(Dim::Cube),
+                    ..Default::default()
+                }),
         }
     }
 
@@ -234,6 +256,7 @@ impl Gpu {
         shadow: &wgpu::TextureView,
         env: &wgpu::TextureView,
         sky: &wgpu::TextureView,
+        probe: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         use wgpu::BindingResource as R;
         let resources = [
@@ -244,6 +267,7 @@ impl Gpu {
             R::Sampler(&self.linear_clamp),
             R::TextureView(sky),
             R::Sampler(&self.sky_sampler),
+            R::TextureView(probe),
         ];
         let entries: Vec<_> = resources
             .into_iter()
@@ -268,7 +292,7 @@ impl Gpu {
             ground: ground_color(look),
             ..Zeroable::zeroed()
         });
-        self.globals_bind(&buffer, &self.no_shadow, &self.white, sky)
+        self.globals_bind(&buffer, &self.no_shadow, &self.white, sky, &self.no_probe)
     }
 
     pub fn shader(&self, label: &str, source: impl Into<Cow<'static, str>>) -> wgpu::ShaderModule {

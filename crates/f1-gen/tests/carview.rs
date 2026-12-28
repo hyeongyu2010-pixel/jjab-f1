@@ -11,10 +11,14 @@ struct VsOut { @builtin(position) clip: vec4f, @location(0) world: vec3f, @locat
   @location(6) c: vec4f, @location(7) local: vec3f, @location(8) local_normal: vec3f,
   @location(9) @interpolate(flat) param: vec4f }
 struct Surface { base: vec4f, normal: vec3f, roughness: f32, metalness: f32, emissive: vec3f, ao: f32,
-  clearcoat: f32, clearcoat_roughness: f32, unlit: bool, fog: bool }
+  clearcoat: f32, clearcoat_roughness: f32, unlit: bool, fog: bool,
+  clearcoat_normal: vec3f, diffuse_scale: vec3f, specular_scale: f32, clearcoat_scale: f32,
+  specular_override: vec4f, clearcoat_override: vec4f }
 struct MaterialU { color: vec4f, emissive_rough: vec4f, params: vec4f, uv: vec4f, flags: vec4u, user: array<vec4f, 8> }
-struct Globals { camera: vec4f, sun: vec4f, sun_color: vec4f }
+struct Globals { camera: vec4f, sun: vec4f, sun_color: vec4f, fog_sun: vec4f, view: mat4x4f }
 @group(0) @binding(0) var<uniform> g: Globals;
+@group(0) @binding(4) var env_sampler: sampler;
+@group(0) @binding(7) var probe_map: texture_cube<f32>;
 @group(1) @binding(0) var<uniform> m: MaterialU;
 @group(1) @binding(1) var t0: texture_2d<f32>;
 @group(1) @binding(6) var s1: sampler;

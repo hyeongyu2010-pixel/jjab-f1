@@ -16,14 +16,12 @@
 //   user[4]  tyre stripe.rgb, atlas kind (0, 1 = prototype, 2 = hk731)
 //   user[5]  dash screen rectangle: centre x, centre y, width, height
 //   user[6]  cabin discard: front z, rear z, half width, 1 when on
-//   user[7]  wheel arches: front z, rear z, radius, 0
+//   user[7]  wheel arches: front z, rear z, radius, 1 to reflect the probe
 //   emissive_rough.rgb  helmet centre (not an emissive colour here)
 //
 // Textures: t0 dash screen, t2 atlas colour or decal, t3 atlas mask.
 // Instance param: brake light 0/1, rain/harvest light, brake heat, head lamps.
 //
-// Differences from the original: the clearcoat normal is not perturbed, and
-// the per-car reflection cube map is left to the renderer's environment.
 
 fn car_ss(a: f32, b: f32, x: f32) -> f32 {
     let t = clamp((x - a) / (b - a), 0.0, 1.0);
@@ -331,6 +329,12 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
             + vec3f(b - 0.5, car_dn(q * 2.3 + 41.0) - 0.5, car_dn(q * 2.3 + 73.0) - 0.5) * 0.5;
         let kd = car_ss(0.03, 0.55, vD) * 0.62;
         (*s).normal = normalize((*s).normal + grad * kd);
+        (*s).clearcoat_normal = (*s).normal;
+    } else if dist < 9.0 {
+        // orange peel, added in view space
+        let q = p * 70.0;
+        let peel = (vec3f(car_dn(q), car_dn(q + 19.0), car_dn(q + 43.0)) - 0.5) * 0.018 * (1.0 - dist / 9.0);
+        (*s).clearcoat_normal = normalize((*s).clearcoat_normal + (vec4f(peel, 0.0) * g.view).xyz);
     }
 
     (*s).base = vec4f(c * mix(0.35, 1.0, cO), 1.0);
@@ -338,5 +342,22 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     (*s).metalness = metal;
     (*s).emissive = glow;
     (*s).clearcoat = coat;
-    (*s).ao = cO;
+    (*s).diffuse_scale = vec3f(cO);
+    (*s).specular_scale = mix(0.25, 1.0, cO);
+    (*s).clearcoat_scale = mix(0.15, 1.0, cO);
+
+    if g.fog_sun.w > 0.5 && m.user[7].w > 0.5 && (coat > 0.5 || metal > 0.5) {
+        // the player's car mirrors its surroundings
+        let v = normalize(-i.world);
+        let n = (*s).normal;
+        let r = reflect(-v, n);
+        let seen = textureSampleLevel(probe_map, env_sampler, vec3f(-r.x, r.y, r.z), 0.0).rgb;
+        if metal > 0.5 {
+            (*s).specular_override = vec4f(seen * (*s).base.rgb * mix(0.3, 1.0, cO), 1.0);
+        } else {
+            let fr = min(0.62, 0.04 + 0.96 * pow(1.0 - max(dot(v, n), 0.0), 5.0));
+            (*s).specular_scale *= 0.4;
+            (*s).clearcoat_override = vec4f(seen * fr * coat * mix(0.2, 1.0, cO), 1.0);
+        }
+    }
 }
