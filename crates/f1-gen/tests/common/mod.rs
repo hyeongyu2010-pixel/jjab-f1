@@ -6,9 +6,7 @@ use f1_gen::geom::Geo;
 use serde_json::Value;
 
 fn tolerance(attr: &str) -> f64 {
-    if attr == "position" {
-        1e-3
-    } else if attr == "normal" || attr == "uv" {
+    if matches!(attr, "position" | "normal" | "uv") {
         1e-3
     } else {
         2.0 / 255.0

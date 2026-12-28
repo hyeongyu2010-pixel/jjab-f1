@@ -19,3 +19,4 @@ pub mod human;
 pub mod offcars;
 pub mod paint;
 pub mod roadcars;
+pub mod shaders;

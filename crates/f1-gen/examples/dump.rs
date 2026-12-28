@@ -9,6 +9,7 @@ use f1_core::vehicles::VehicleId;
 use f1_gen::carmodel::decal;
 use f1_gen::carview::model;
 use f1_gen::geom::Geo;
+use f1_gen::human::{body_geo, hair_geo, head_geo, suit_texture};
 use f1_gen::roadcars::{design, draw_atlas};
 
 fn obj(parts: &[(&str, &Geo, [f64; 3])]) -> String {
@@ -69,5 +70,15 @@ fn main() -> std::io::Result<()> {
     let team = &TEAMS[driver.team];
     let sheet = decal(driver.name, driver.no, team.name, team.c, false);
     std::fs::write(dir.join("decal.png"), sheet.to_png())?;
+    let suit = suit_texture(driver.name, driver.no, team.name, team.c, false);
+    std::fs::write(dir.join("suit.png"), suit.to_png())?;
+    let head = head_geo(&driver.face, true);
+    let hair = hair_geo(&driver.face, true).unwrap_or_default();
+    let person = [
+        ("body", &body_geo(), [0.0; 3]),
+        ("head", &head, [0.0, 1.6, 0.0]),
+        ("hair", &hair, [0.0, 1.6, 0.0]),
+    ];
+    std::fs::write(dir.join("driver.obj"), obj(&person))?;
     Ok(())
 }

@@ -1153,7 +1153,7 @@ impl Rig {
             self.rot(ThL, 1.0 * c + f * 0.3 * c + 0.9 * up, 0.0, 0.0, k);
             self.rot(ThR, 0.6 * c - g * 0.4 * c, 0.0, 0.0, k);
             self.rot(ShL, -1.4 * c - 1.2 * up, 0.0, 0.0, k);
-            self.rot(ShR, -1.0 * c, 0.0, 0.0, k);
+            self.rot(ShR, -c, 0.0, 0.0, k);
             return;
         }
         if ped.sit {
