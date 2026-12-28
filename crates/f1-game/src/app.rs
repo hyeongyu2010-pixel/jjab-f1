@@ -366,7 +366,7 @@ impl App {
                 let best = s.best.get(&format!("{}_{}", circuit.track.id, v.key()))?;
                 Some(BoardRow {
                     name: &s.me.name,
-                    car: v.def().name,
+                    car: s.names.get(v.key()).map_or(v.def().name, String::as_str),
                     ms: best * 1000.,
                     me: true,
                 })

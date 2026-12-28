@@ -358,6 +358,7 @@ dependencies = [
  "glam",
  "lyon_tessellation",
  "naga",
+ "pollster",
  "wgpu",
 ]
 
@@ -367,9 +368,14 @@ version = "0.1.0"
 dependencies = [
  "f1-core",
  "f1-gen",
+ "f1-render",
+ "f1-view",
  "glam",
  "naga",
+ "png 0.18.1",
+ "pollster",
  "serde_json",
+ "wgpu",
 ]
 
 [[package]]
@@ -395,6 +401,7 @@ dependencies = [
  "f1-core",
  "f1-gen",
  "f1-render",
+ "f1-scenery",
  "png 0.18.1",
  "pollster",
  "serde_json",
