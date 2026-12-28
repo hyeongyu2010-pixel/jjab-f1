@@ -270,23 +270,28 @@ fn main() -> Result<()> {
             grass: meta.look.grass.map(|v| v as f32),
         };
         let mut loader = SceneryLoader::new(&scene, &quality);
-        let mut slowest = 0f64;
+        let mut slowest = (0f64, 0.);
         loop {
             let s = Instant::now();
             let done = loader.step(&mut r, &scene, &track);
             r.flush_uploads(&gpu.device, &gpu.queue);
-            slowest = slowest.max(s.elapsed().as_secs_f64() * 1e3);
+            let ms = s.elapsed().as_secs_f64() * 1e3;
+            if ms > slowest.0 {
+                slowest = (ms, loader.progress(&scene));
+            }
             if done {
                 break;
             }
         }
         let mut view = loader.finish();
         println!(
-            "{}: track+terrain {} ms, scenery {} ms, upload {} ms (longest step {slowest:.0} ms)",
+            "{}: track+terrain {} ms, scenery {} ms, upload {} ms (longest step {:.0} ms at {:.2})",
             raw.id,
             (t1 - t0).as_millis(),
             (t2 - t1).as_millis(),
             t2.elapsed().as_millis(),
+            slowest.0,
+            slowest.1,
         );
         for cam in cameras(&track, &scene) {
             let name = format!("{}_{}", raw.id, cam.0);
@@ -301,32 +306,36 @@ fn main() -> Result<()> {
             draw(&gpu, &mut r, &mut view, &track, camera(&cam), &shot, 14)?;
             let pixels = gpu.read(&shot)?;
             save(&out.join(format!("{name}.png")), 1280, 720, &pixels)?;
-            if let Some((1280, 720, a)) = original
+            if let Some(a) = original
                 .as_ref()
                 .and_then(|o| load(&o.join(format!("{name}.png"))))
             {
-                // Half size, original on the left.
+                // 640x360 each, original on the left.
                 let mut sheet = vec![255u8; 1280 * 360 * 4];
-                for (side, image) in [&a, &pixels].into_iter().enumerate() {
+                let port = (1280, 720, pixels);
+                for (side, (w, h, image)) in [&a, &port].into_iter().enumerate() {
+                    let (w, h) = (*w as usize, *h as usize);
                     for y in 0..360 {
                         for x in 0..640 {
                             for c in 0..3 {
                                 let p = |dx, dy| {
-                                    u32::from(image[((y * 2 + dy) * 1280 + x * 2 + dx) * 4 + c])
+                                    let px = (x * 4 + dx) * w / 2560;
+                                    let py = (y * 4 + dy) * h / 1440;
+                                    u32::from(image[(py * w + px) * 4 + c])
                                 };
                                 sheet[(y * 1280 + side * 640 + x) * 4 + c] =
-                                    ((p(0, 0) + p(1, 0) + p(0, 1) + p(1, 1)) / 4) as u8;
+                                    ((p(1, 1) + p(3, 1) + p(1, 3) + p(3, 3)) / 4) as u8;
                             }
                         }
                     }
                 }
                 save(&out.join(format!("sheet_{name}.png")), 1280, 360, &sheet)?;
             }
-            // Timing: warm, then 30 frames back to back.
+            // Timing: warm, then 5 frames back to back.
             draw(&gpu, &mut r, &mut view, &track, camera(&cam), &full, 3)?;
             let s = Instant::now();
-            draw(&gpu, &mut r, &mut view, &track, camera(&cam), &full, 30)?;
-            let ms = s.elapsed().as_secs_f64() * 1e3 / 30.;
+            draw(&gpu, &mut r, &mut view, &track, camera(&cam), &full, 5)?;
+            let ms = s.elapsed().as_secs_f64() * 1e3 / 5.;
             let st = r.stats();
             println!(
                 "  {:8} {ms:5.1} ms  {:5.2} Mtris  {} draws  {} instances",
