@@ -272,8 +272,8 @@ pub struct Detail {
 }
 
 impl Detail {
-    const fn new(v: [f64; 7], person_detail: bool, aniso: u32) -> Self {
-        let [trees, crowd, grass, tree_near, shadow_far, far, _] = v;
+    const fn new(v: [f64; 6], person_detail: bool, aniso: u32) -> Self {
+        let [trees, crowd, grass, tree_near, shadow_far, far] = v;
         Self {
             trees,
             crowd,
@@ -286,11 +286,11 @@ impl Detail {
         }
     }
 
-    pub const LOW: Self = Self::new([0.45, 0.15, 0.0, 40.0, 90.0, 0.6, 0.0], false, 4);
-    pub const MID: Self = Self::new([0.7, 0.4, 0.25, 80.0, 160.0, 0.8, 0.0], true, 8);
-    pub const HIGH: Self = Self::new([1.0, 0.7, 0.5, 130.0, 260.0, 1.0, 0.0], true, 16);
-    pub const ULTRA: Self = Self::new([1.0, 1.0, 0.8, 230.0, 380.0, 1.0, 0.0], true, 16);
-    pub const EXTREME: Self = Self::new([1.25, 1.4, 1.5, 420.0, 620.0, 1.3, 0.0], true, 16);
+    pub const LOW: Self = Self::new([0.45, 0.15, 0.0, 40.0, 90.0, 0.6], false, 4);
+    pub const MID: Self = Self::new([0.7, 0.4, 0.25, 80.0, 160.0, 0.8], true, 8);
+    pub const HIGH: Self = Self::new([1.0, 0.7, 0.5, 130.0, 260.0, 1.0], true, 16);
+    pub const ULTRA: Self = Self::new([1.0, 1.0, 0.8, 230.0, 380.0, 1.0], true, 16);
+    pub const EXTREME: Self = Self::new([1.25, 1.4, 1.5, 420.0, 620.0, 1.3], true, 16);
 }
 
 impl Default for Detail {

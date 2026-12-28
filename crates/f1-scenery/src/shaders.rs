@@ -18,7 +18,11 @@ pub fn source(shader: Shader) -> Option<&'static str> {
         Shader::Mountains => include_str!("shaders/mountains.wgsl"),
         Shader::Water => include_str!("shaders/water.wgsl"),
         Shader::Grass => include_str!("shaders/grass.wgsl"),
-        _ => return None,
+        Shader::Rock => include_str!("shaders/rock.wgsl"),
+        Shader::Cactus => include_str!("shaders/cactus.wgsl"),
+        Shader::RacingLine => include_str!("shaders/racing_line.wgsl"),
+        Shader::Beacon => include_str!("shaders/beacon.wgsl"),
+        Shader::Standard => return None,
     })
 }
 

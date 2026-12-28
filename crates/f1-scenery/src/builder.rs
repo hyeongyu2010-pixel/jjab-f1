@@ -99,7 +99,6 @@ pub struct Shared {
     pub vc: MaterialId,
     pub metal: MaterialId,
     pub conc: MaterialId,
-    pub dark: MaterialId,
     pub glass: MaterialId,
 }
 
@@ -134,7 +133,6 @@ impl<'a> Builder<'a> {
                 vc: MaterialId(0),
                 metal: MaterialId(0),
                 conc: MaterialId(0),
-                dark: MaterialId(0),
                 glass: MaterialId(0),
             },
         };
@@ -142,7 +140,6 @@ impl<'a> Builder<'a> {
             vc: b.std([1.0; 3], 0.78, 0.0),
             metal: b.std(hex("#8d9296"), 0.42, 0.75),
             conc: b.std(hex("#a7a6a1"), 0.9, 0.0),
-            dark: b.std(hex("#1a1c1f"), 0.6, 0.0),
             glass: b.std(hex("#0c1418"), 0.06, 0.6),
         };
         b

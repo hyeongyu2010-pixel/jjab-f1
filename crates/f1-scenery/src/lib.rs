@@ -9,15 +9,15 @@
 
 // The original's literal constants (6.28, 6.283, 3.14) are kept.
 #![allow(clippy::approx_constant)]
-// Helpers for the parts still being ported.
-#![allow(dead_code)]
 
 mod backdrop;
 mod barriers;
 mod builder;
 pub mod canvas;
+pub mod dynamic;
 pub mod grass;
 mod laps;
+mod offroad;
 mod pit;
 pub mod prims;
 mod road;
@@ -82,11 +82,16 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
     b.tex(canvas::ads(detail.aniso));
     // Walled circuits are the off-road tracks.
     let walled = track.meta.wall.is_some();
-    if !walled {
+    if walled {
+        offroad::walls(&mut b);
+    } else {
         barriers::barriers(&mut b);
     }
     stands::stands(&mut b);
-    if !walled {
+    if walled {
+        offroad::pit(&mut b);
+        offroad::marks(&mut b);
+    } else {
         pit::pit(&mut b);
     }
     let props = pit::props(&mut b, &prof);
