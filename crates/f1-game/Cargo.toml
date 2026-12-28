@@ -12,4 +12,10 @@ only_2d = false
 engine = { workspace = true, features = ["3d", "host", "testing"] }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+f1-audio = { path = "../f1-audio" }
+f1-core = { path = "../f1-core" }
+f1-gen = { path = "../f1-gen" }
 f1-render = { path = "../f1-render" }
+f1-scenery = { path = "../f1-scenery" }
+f1-ui = { path = "../f1-ui" }
+f1-view = { path = "../f1-view" }

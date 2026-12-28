@@ -319,7 +319,13 @@ name = "f1-game"
 version = "0.1.0"
 dependencies = [
  "engine",
+ "f1-audio",
+ "f1-core",
+ "f1-gen",
  "f1-render",
+ "f1-scenery",
+ "f1-ui",
+ "f1-view",
 ]
 
 [[package]]

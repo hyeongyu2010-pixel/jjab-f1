@@ -1,0 +1,23 @@
+//! `--auto`: a run without a person, for tests and captures.
+
+use f1_core::world::{Phase, World};
+
+#[derive(Clone, Debug, Default)]
+pub struct Auto {
+    /// Stay on the main menu.
+    pub menu: bool,
+    pub windowed: bool,
+    pub camera: u32,
+    /// Write frame time percentiles here.
+    pub stats: Option<String>,
+    started: bool,
+}
+
+impl Auto {
+    /// The game's own autopilot takes the wheel once the lights are out.
+    pub fn drive(&mut self, world: &mut World) {
+        if !self.started && world.phase == Phase::Race {
+            self.started = world.fsd_cmd(1);
+        }
+    }
+}

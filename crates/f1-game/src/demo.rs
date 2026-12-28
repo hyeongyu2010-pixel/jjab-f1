@@ -330,12 +330,12 @@ impl Demo {
             size: options.capture.as_ref().map_or([1280, 720], |c| [c.0, c.1]),
             ..Default::default()
         }));
-        let hook: SharedGpuRenderer = Rc::new(RefCell::new(Hook {
-            renderer: renderer.clone(),
-            info: info.clone(),
-            step: options.capture.as_ref().map(|_| 1. / 60.),
-            last: None,
-        }));
+        let hook: SharedGpuRenderer = Rc::new(RefCell::new(Hook::new(
+            renderer.clone(),
+            info.clone(),
+            options.capture.as_ref().map(|_| 1. / 60.),
+            false,
+        )));
         Ok(Self {
             renderer,
             info,

@@ -1,7 +1,15 @@
-//! `f1-render` as the engine's GPU renderer.
+//! `f1-render` as the engine's GPU renderer, with GPU timing for `--stats`.
 use engine::gpu::{wgpu, GpuFrame, GpuRenderer};
 use f1_render::{RenderTarget, Renderer};
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Instant,
+};
 
 /// What the hook and the game share besides the renderer.
 #[derive(Default)]
@@ -10,19 +18,138 @@ pub struct FrameInfo {
     pub size: [u32; 2],
     /// Wall time between rendered frames, seconds.
     pub intervals: Vec<f32>,
+    /// CPU time to record the frame's commands, milliseconds.
+    pub encode: Vec<f32>,
+    /// GPU time of the renderer's commands, milliseconds.
+    pub gpu: Vec<f32>,
+    pub adapter: String,
+}
+
+impl FrameInfo {
+    /// Rate over the last half second or so.
+    pub fn fps(&self) -> f32 {
+        let recent = &self.intervals[self.intervals.len().saturating_sub(30)..];
+        let total: f32 = recent.iter().sum();
+        if total > 0. {
+            recent.len() as f32 / total
+        } else {
+            60.
+        }
+    }
+}
+
+/// Two timestamps around the frame, read back a few frames later.
+struct Timer {
+    set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    read: wgpu::Buffer,
+    /// The readback buffer is mapped.
+    ready: Arc<AtomicBool>,
+    pending: bool,
+    mapping: bool,
+    period: f32,
+}
+
+impl Timer {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
+        let needed =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        if !device.features().contains(needed) {
+            return None;
+        }
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("frame time"),
+                size: 16,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        Some(Self {
+            set: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("frame time"),
+                ty: wgpu::QueryType::Timestamp,
+                count: 2,
+            }),
+            resolve: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
+            read: buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST),
+            ready: Arc::default(),
+            pending: false,
+            mapping: false,
+            period: queue.get_timestamp_period(),
+        })
+    }
+
+    /// Collect a finished measurement. True if a new one can start.
+    fn collect(&mut self, out: &mut Vec<f32>) -> bool {
+        if self.mapping && self.ready.load(Ordering::Acquire) {
+            {
+                let data = self.read.slice(..).get_mapped_range().expect("mapped");
+                let at = |i: usize| {
+                    u64::from_le_bytes(data[i * 8..i * 8 + 8].try_into().expect("8 bytes"))
+                };
+                let ns = at(1).saturating_sub(at(0)) as f32 * self.period;
+                if out.len() < 100_000 {
+                    out.push(ns / 1e6);
+                }
+            }
+            self.read.unmap();
+            self.ready.store(false, Ordering::Release);
+            self.mapping = false;
+        } else if self.pending {
+            // The host submitted the copy with last frame's commands.
+            let ready = self.ready.clone();
+            self.read
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |r| {
+                    if r.is_ok() {
+                        ready.store(true, Ordering::Release);
+                    }
+                });
+            self.pending = false;
+            self.mapping = true;
+        }
+        !self.pending && !self.mapping
+    }
 }
 
 pub struct Hook {
-    pub renderer: Rc<RefCell<Renderer>>,
-    pub info: Rc<RefCell<FrameInfo>>,
+    renderer: Rc<RefCell<Renderer>>,
+    info: Rc<RefCell<FrameInfo>>,
     /// Fixed time step for deterministic captures; wall clock otherwise.
-    pub step: Option<f32>,
-    pub last: Option<Instant>,
+    step: Option<f32>,
+    profile: bool,
+    timer: Option<Timer>,
+    last: Option<Instant>,
+}
+
+impl Hook {
+    pub fn new(
+        renderer: Rc<RefCell<Renderer>>,
+        info: Rc<RefCell<FrameInfo>>,
+        step: Option<f32>,
+        profile: bool,
+    ) -> Self {
+        Self {
+            renderer,
+            info,
+            step,
+            profile,
+            timer: None,
+            last: None,
+        }
+    }
 }
 
 impl GpuRenderer for Hook {
     fn features(&self, adapter: &wgpu::Adapter) -> wgpu::Features {
-        f1_render::optional_features(adapter)
+        let mut features = f1_render::optional_features(adapter);
+        if self.profile {
+            features |= adapter.features()
+                & (wgpu::Features::TIMESTAMP_QUERY
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+        }
+        features
     }
 
     fn limits(&self, adapter: &wgpu::Adapter, base: wgpu::Limits) -> wgpu::Limits {
@@ -31,33 +158,62 @@ impl GpuRenderer for Hook {
 
     fn device_created(&mut self) {
         self.renderer.borrow_mut().reset_device();
+        self.timer = None;
     }
 
     fn render(&mut self, frame: GpuFrame<'_>) -> Result<(), String> {
         let now = Instant::now();
         let elapsed = self.last.map(|t| (now - t).as_secs_f32());
         self.last = Some(now);
-        {
-            let mut info = self.info.borrow_mut();
-            info.size = frame.size;
-            if let Some(t) = elapsed {
-                if info.intervals.len() < 100_000 {
-                    info.intervals.push(t);
-                }
+        let mut info = self.info.borrow_mut();
+        info.size = frame.size;
+        if info.adapter.is_empty() {
+            let a = frame.adapter.get_info();
+            info.adapter = format!("{} ({:?})", a.name, a.backend);
+        }
+        if let Some(t) = elapsed {
+            if info.intervals.len() < 100_000 {
+                info.intervals.push(t);
             }
         }
         let dt = self.step.or(elapsed).unwrap_or(1. / 60.).min(0.1);
+        if self.profile && self.timer.is_none() {
+            self.timer = Timer::new(frame.device, frame.queue);
+        }
+        let measure = match &mut self.timer {
+            Some(t) => {
+                let _ = frame.device.poll(wgpu::PollType::Poll);
+                t.collect(&mut info.gpu)
+            }
+            None => false,
+        };
+        if let (true, Some(t)) = (measure, &self.timer) {
+            frame.encoder.write_timestamp(&t.set, 0);
+        }
+        let start = Instant::now();
         self.renderer.borrow_mut().render(
             RenderTarget {
                 adapter: frame.adapter,
                 device: frame.device,
                 queue: frame.queue,
-                encoder: frame.encoder,
+                encoder: &mut *frame.encoder,
                 view: frame.target,
                 format: frame.format,
                 size: frame.size,
             },
             dt,
-        )
+        )?;
+        if info.encode.len() < 100_000 {
+            info.encode.push(start.elapsed().as_secs_f32() * 1000.);
+        }
+        if let (true, Some(t)) = (measure, &mut self.timer) {
+            frame.encoder.write_timestamp(&t.set, 1);
+            frame.encoder.resolve_query_set(&t.set, 0..2, &t.resolve, 0);
+            frame
+                .encoder
+                .copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, 16);
+            t.pending = true;
+        }
+        Ok(())
     }
 }

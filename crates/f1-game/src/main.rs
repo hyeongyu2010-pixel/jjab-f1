@@ -2,34 +2,33 @@
 static ALLOCATOR: engine::diagnostics::TrackedAllocator<std::alloc::System> =
     engine::diagnostics::TrackedAllocator(std::alloc::System);
 
+#[cfg(any(windows, target_os = "macos"))]
 fn main() -> std::process::ExitCode {
-    // 엔진의 헤드리스 시험 진입점. 표준 입력으로 JSON 요청을 받는다.
-    if std::env::args().nth(1).as_deref() == Some("--engine-test") {
-        return engine::testing::command(
-            |_, headless| f1_game::create(headless),
-            |app| engine::testing::json!({ "ticks": app.game.ticks }),
-        );
-    }
-    #[cfg(any(windows, target_os = "macos"))]
-    {
-        let args: Vec<String> = std::env::args().skip(1).collect();
-        if args
-            .iter()
-            .any(|a| a == "--render-demo" || a == "--capture")
-        {
-            return match demo_options(&args).and_then(f1_game::demo::run) {
-                Ok(()) => std::process::ExitCode::SUCCESS,
-                Err(e) => {
-                    eprintln!("{e}");
-                    std::process::ExitCode::FAILURE
-                }
-            };
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let result = match args.first().map(String::as_str) {
+        // 엔진의 헤드리스 시험 진입점. 표준 입력으로 JSON 요청을 받는다.
+        Some("--engine-test") => return f1_game::run::engine_test(),
+        Some("--auto") => f1_game::run::auto(&args[1..]),
+        _ if has("--render-demo") || has("--capture") => {
+            demo_options(&args).and_then(f1_game::demo::run)
+        }
+        None => f1_game::run::play(None),
+        Some("--quality") if args.len() == 2 => f1_game::run::play(Some(args[1].clone())),
+        Some(a) => Err(format!("unknown argument {a}")),
+    };
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::ExitCode::FAILURE
         }
     }
-    #[cfg(any(target_os = "macos", windows, target_family = "wasm"))]
-    if f1_game::run().is_ok() {
-        return std::process::ExitCode::SUCCESS;
-    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn main() -> std::process::ExitCode {
+    eprintln!("JJAB F1 runs on Windows and macOS.");
     std::process::ExitCode::FAILURE
 }
 
