@@ -140,6 +140,11 @@ impl Hud {
                     huds[n].drift_end(p, best);
                 }
                 EventKind::Msg(m) => huds[n].message(m, 2.2),
+                EventKind::PitSoon { text, .. } | EventKind::PitNow { text, .. } => {
+                    if s.pit_message {
+                        huds[n].message(text, 4.);
+                    }
+                }
                 EventKind::TowMsg(m) => huds[n].message(m, 2.6),
                 EventKind::Pit { car, tyre, fix } => {
                     let mut t = String::from(if *fix {
@@ -266,7 +271,11 @@ impl Hud {
         }
         if s.pit_message {
             for (n, p) in w.players.iter().enumerate().take(huds.len()) {
-                let Some(c) = p.car.and_then(|id| w.car(id)) else {
+                let Some(c) = p
+                    .car
+                    .and_then(|id| w.car(id))
+                    .filter(|c| w.tyre_hud(c.id).is_none())
+                else {
                     continue;
                 };
                 let wear = c.wh.iter().map(|w| w.wear).fold(0., f64::max);

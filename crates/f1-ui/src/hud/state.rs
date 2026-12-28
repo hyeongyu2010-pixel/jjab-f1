@@ -5,6 +5,7 @@ use crate::menu::{car_name, design_col, fmt};
 use crate::settings::Settings;
 use f1_core::people::TEAMS;
 use f1_core::tow::TowPhase;
+use f1_core::tyre::TempState;
 use f1_core::vehicles::{Shape, VehicleId};
 use f1_core::world::{GameMode, Phase, PitChoice, PlayerMode, World};
 
@@ -338,6 +339,18 @@ impl HudState {
             ),
             if wear > 0.6 { Tag::Bad } else { Tag::Plain },
         );
+        if let Some(t) = w.tyre_hud(c.id) {
+            let bad = t.wheels.iter().find(|x| x.state != TempState::Ok);
+            let text = match bad.map(|x| x.state) {
+                Some(TempState::Cold) => " · 차가움",
+                Some(TempState::Hot) => " · 과열",
+                _ => "",
+            };
+            tag(
+                format!("접지 {}%{text}", t.grip_pct.round()),
+                if bad.is_some() { Tag::Bad } else { Tag::Plain },
+            );
+        }
         if c.god {
             tag("무적".into(), Tag::On);
         }

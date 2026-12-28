@@ -148,6 +148,7 @@ fn world(b: &Built, two: bool, seconds: f32, ui: &mut Ui) -> World {
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dir = args.first().cloned().unwrap_or_else(|| ".".into());
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let size: [u32; 2] = args
         .get(1)
         .and_then(|s| s.split_once('x'))
