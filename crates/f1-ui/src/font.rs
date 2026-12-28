@@ -1,35 +1,51 @@
-//! Fonts. The bundled Noto Sans KR is a variable font whose default weight is
-//! Thin, and the canvas takes plain font files, so static instances are built
-//! here for the weights the CSS uses.
+//! Fonts: the original's `--kr` (Pretendard) and `--num` (Saira, then
+//! Pretendard). The canvas takes static font files, so instances of the
+//! variable fonts are built here for the weights the CSS uses.
+use f1_fonts::{PRETENDARD, SAIRA};
 use f1_render::{Canvas2d, FontId};
-
-/// Noto Sans KR variable, SIL OFL 1.1 (`assets/fonts/OFL.txt`).
-const NOTO: &[u8] = include_bytes!("../assets/fonts/NotoSansKR-VF.ttf");
+use std::sync::OnceLock;
 
 /// The CSS weights in use.
 pub const WEIGHTS: [u16; 5] = [400, 500, 600, 700, 800];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Fonts {
-    ids: [FontId; 5],
+    kr: [FontId; 5],
+    num: [FontId; 5],
 }
 
 impl Fonts {
     /// Instance and register every weight. Call once per canvas.
     pub fn load(canvas: &mut Canvas2d) -> Result<Self, String> {
-        let mut ids = Vec::new();
-        for w in WEIGHTS {
-            ids.push(canvas.add_font(instance(NOTO, f32::from(w))?)?);
-        }
+        let mut load = |data: &[u8]| -> Result<[FontId; 5], String> {
+            let mut ids = Vec::new();
+            for w in WEIGHTS {
+                ids.push(canvas.add_font(instance(data, f32::from(w))?)?);
+            }
+            Ok(std::array::from_fn(|i| ids[i]))
+        };
         Ok(Self {
-            ids: std::array::from_fn(|i| ids[i]),
+            kr: load(PRETENDARD)?,
+            num: load(SAIRA)?,
         })
     }
 
-    pub fn id(&self, weight: u16) -> FontId {
+    /// Pretendard, or Saira when `num` is set.
+    pub fn id(&self, weight: u16, num: bool) -> FontId {
         let i = WEIGHTS.iter().position(|w| *w >= weight).unwrap_or(4);
-        self.ids[i]
+        if num {
+            self.num[i]
+        } else {
+            self.kr[i]
+        }
     }
+}
+
+/// Whether Saira draws `c`; the rest of a `--num` line falls to Pretendard.
+pub fn saira_has(c: char) -> bool {
+    static FACE: OnceLock<Option<ttf_parser::Face<'static>>> = OnceLock::new();
+    let face = FACE.get_or_init(|| ttf_parser::Face::parse(SAIRA, 0).ok());
+    c < '\u{3000}' && face.as_ref().is_some_and(|f| f.glyph_index(c).is_some())
 }
 
 fn wanted() -> impl Iterator<Item = char> {
@@ -230,13 +246,14 @@ mod tests {
     #[test]
     fn instances_load_and_get_heavier() {
         let mut c = Canvas2d::default();
-        let regular = instance(NOTO, 400.).expect("regular");
-        let heavy = instance(NOTO, 800.).expect("heavy");
+        let regular = instance(PRETENDARD, 400.).expect("regular");
+        let heavy = instance(PRETENDARD, 800.).expect("heavy");
         let a = c.add_font(regular).expect("load");
         let b = c.add_font(heavy).expect("load");
-        for s in ["F1 서킷 레이서", "0123456789"] {
+        for s in ["F1 서킷 레이서", "minimum speed"] {
             assert!(c.measure(a, 20., s) > 60.);
-            assert!(c.measure(b, 20., s) >= c.measure(a, 20., s));
+            // Hangul keeps its advance, so allow for rounding.
+            assert!(c.measure(b, 20., s) >= c.measure(a, 20., s) - 0.5);
         }
     }
 }

@@ -1,6 +1,6 @@
 //! The canvas textures of `tex.js`, `scenery.js` and `offscene.js`, drawn with
 //! `f1_gen::paint`. Rows are stored bottom-up (see [`Texture`]). Text uses the
-//! bundled Nanum Gothic instead of Pretendard/Saira.
+//! original's Pretendard and Saira.
 
 use f1_core::jsmath::{self, Lcg};
 use f1_core::people::TEAMS;
@@ -197,7 +197,7 @@ pub fn ads(aniso: u32) -> Texture {
                     (k, 82.0)
                 }
                 None => {
-                    g.font(800, 88.0, true);
+                    g.saira(800, 88.0, true);
                     (b.0, 88.0)
                 }
             };
@@ -235,7 +235,7 @@ pub fn paint() -> Texture {
     for (k, j) in [0usize, 2, 6, 8].into_iter().enumerate() {
         let b = BRANDS[j];
         let (x, y) = ((k % 2) as f64 * 1024.0, (k >> 1) as f64 * 512.0);
-        g.font(800, 190.0, true);
+        g.saira(800, 190.0, true);
         g.text_align(TextAlign::Center);
         g.text_baseline(TextBaseline::Middle);
         g.fill_style(white);

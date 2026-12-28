@@ -567,7 +567,9 @@ impl Menu {
             .tight();
         let psty = style(if narrow { 14. } else { 15. }, 400, rgb(0xd5d9dc));
         let dt = style(13., 400, grey);
-        let dd = style(if narrow { 17. } else { 22. }, 700, WHITE).lh(1.15);
+        let dd = style(if narrow { 17. } else { 22. }, 700, WHITE)
+            .lh(1.15)
+            .num();
         let inner = w - 2. * px;
         let sub_lines = p.wrap(psty, inner, &sub).len() + usize::from(!bold.is_empty());
         let (pt, pb) = if narrow { (2., 6.) } else { (4., 12.) };

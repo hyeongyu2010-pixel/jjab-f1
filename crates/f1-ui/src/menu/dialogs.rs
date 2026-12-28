@@ -781,8 +781,8 @@ impl Menu {
             p.text(s, xs[0], y, Align::Left, &row.place);
             p.clipped(s, xs[1], y, rest * 0.5 - 8., &row.name);
             p.clipped(s, xs[2], y, rest * 0.5 - 8., &row.car);
-            p.text(s, right[0], y, Align::Right, &row.gap);
-            p.text(s, right[1], y, Align::Right, &row.best);
+            p.text(s.num(), right[0], y, Align::Right, &row.gap);
+            p.text(s.num(), right[1], y, Align::Right, &row.best);
         }
         c.y += 16.;
         let b = Self::menu_button;
@@ -891,7 +891,7 @@ impl Menu {
         for (i, &(v, t)) in list.iter().enumerate() {
             let r = c.take(36.);
             p.text(
-                style(14., 700, MUTE),
+                style(14., 700, MUTE).num(),
                 r.x + 12.,
                 r.y + 7.5,
                 Align::Center,
@@ -905,7 +905,7 @@ impl Menu {
                 &car_name(ctx.settings, v),
             );
             p.text(
-                style(17., 700, INK),
+                style(17., 700, INK).num(),
                 r.right() - 80.,
                 r.y + 5.,
                 Align::Right,
@@ -914,7 +914,7 @@ impl Menu {
             if i > 0 {
                 let gap = format!("+{:.3}", t - list[0].1);
                 p.text(
-                    style(13., 500, MUTE),
+                    style(13., 500, MUTE).num(),
                     r.right(),
                     r.y + 8.,
                     Align::Right,

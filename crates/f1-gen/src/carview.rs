@@ -477,7 +477,7 @@ pub fn dash(info: &DashInfo) -> Image {
     g.text_baseline(TextBaseline::Middle);
     let mut text = |color: &str, weight: u16, px: f64, s: &str, x: f64, y: f64| {
         g.fill_style(color);
-        g.font(weight, px, false);
+        g.saira(weight, px, false);
         g.fill_text(s, x, y, None);
     };
     text("#ffffff", 700, 138.0, &info.gear, 192.0, 124.0);

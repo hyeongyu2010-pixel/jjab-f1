@@ -199,7 +199,7 @@ impl Menu {
             p.text(style(20., 700, INK).lh(1.25), x, y, Align::Left, &name);
             let unit = style(13., 500, MUTE).lh(1.1);
             let uw = p.text(unit, right, y + 6., Align::Right, " 마력");
-            let hp = style(20., 700, INK).lh(1.1);
+            let hp = style(20., 700, INK).lh(1.1).num();
             p.text(hp, right - uw, y + 1.5, Align::Right, &thousands(n.hp));
             y += 27.;
             p.text(style(14.5, 700, RED), x, y, Align::Left, car.def().tag);

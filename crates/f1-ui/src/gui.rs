@@ -557,7 +557,7 @@ impl Gui {
     ) -> Option<f64> {
         let (min, max, step) = range;
         let s = style(15., 400, INK);
-        let out = style(15., 600, INK);
+        let out = style(15., 600, INK).num();
         let ow = p.measure(out, shown);
         p.text(out, r.right(), r.y, Align::Right, shown);
         let lines = p.wrap(s, r.w - ow - 10., label);

@@ -478,7 +478,7 @@ fn lap(
         (16., 14., 10., 180., 27., 14., 44.)
     };
     let s = style(small, 400, rgb(0xd5d9dc)).lh(1.35).shadowed();
-    let b = style(big, 700, WHITE).lh(1.1).shadowed();
+    let b = style(big, 700, WHITE).lh(1.1).shadowed().num();
     let mut lines = vec![];
     if l.invalid {
         lines.push("트랙 이탈: 기록 무효".to_string());
@@ -582,10 +582,10 @@ fn dash(p: &mut Painter, state: &HudState, a: Rect, narrow: bool, split: bool) {
         p.fill(rect(x + i as f32 * (lamp + 3.), y, lamp, 9.), 2., c);
     }
     y += 15.;
-    let g = style(gear, 800, WHITE).lh(0.95).shadowed();
+    let g = style(gear, 800, WHITE).lh(0.95).shadowed().num();
     p.text(g, x, y, Align::Left, &d.gear);
     let unit = style(14., 400, rgb(0xcdd2d6)).lh(1.).shadowed();
-    let v = style(spd, 700, WHITE).lh(0.95).shadowed();
+    let v = style(spd, 700, WHITE).lh(0.95).shadowed().num();
     p.text(
         v,
         x + inner,
@@ -743,7 +743,7 @@ fn prompts(
     click: Option<Vec2>,
 ) -> Option<HudClick> {
     let font = if split { 14. } else { 15. };
-    let kbd = style(15., 700, INK).lh(1.3);
+    let kbd = style(15., 700, INK).lh(1.3).num();
     let text = style(font, 600, WHITE);
     let max = a.w * 0.9;
     // (prompt, key width, width)

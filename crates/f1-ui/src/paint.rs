@@ -1,6 +1,6 @@
 //! Colors of `game.css` and small drawing helpers on the canvas.
-use crate::font::Fonts;
-use f1_render::{Canvas2d, Color, LineCap, LineJoin, Paint, PathBuilder, Vec2};
+use crate::font::{saira_has, Fonts};
+use f1_render::{Canvas2d, Color, FontId, LineCap, LineJoin, Paint, PathBuilder, Vec2};
 
 pub const INK: Color = rgb(0x15171a);
 pub const MUTE: Color = rgb(0x5b6168);
@@ -110,6 +110,8 @@ pub struct Style {
     pub spacing: f32,
     /// `text-shadow: 0 1px 2px` with this alpha.
     pub shadow: f32,
+    /// Set in `--num` (Saira) instead of `--kr`.
+    pub num: bool,
 }
 
 pub const fn style(size: f32, weight: u16, color: Color) -> Style {
@@ -120,6 +122,7 @@ pub const fn style(size: f32, weight: u16, color: Color) -> Style {
         lh: 1.5,
         spacing: 0.,
         shadow: 0.,
+        num: false,
     }
 }
 
@@ -130,6 +133,10 @@ impl Style {
     }
     pub const fn tight(mut self) -> Style {
         self.spacing = -0.02;
+        self
+    }
+    pub const fn num(mut self) -> Style {
+        self.num = true;
         self
     }
     pub const fn shadowed(mut self) -> Style {
@@ -213,22 +220,50 @@ impl Painter<'_> {
         self.cv.fill_path(&p, color);
     }
 
+    /// `text` cut into runs that one font draws.
+    fn runs<'t>(&self, s: Style, text: &'t str) -> Vec<(FontId, &'t str)> {
+        if !s.num {
+            return vec![(self.fonts.id(s.weight, false), text)];
+        }
+        let mut out = Vec::new();
+        let mut start = 0;
+        let mut current = None;
+        for (i, c) in text.char_indices() {
+            let num = saira_has(c);
+            if let Some(was) = current.filter(|&w| w != num) {
+                out.push((self.fonts.id(s.weight, was), &text[start..i]));
+                start = i;
+            }
+            current = Some(num);
+        }
+        if let Some(num) = current {
+            out.push((self.fonts.id(s.weight, num), &text[start..]));
+        }
+        out
+    }
+
     pub fn measure(&self, s: Style, text: &str) -> f32 {
-        let w = self.cv.measure(self.fonts.id(s.weight), s.size, text);
+        let w: f32 = self
+            .runs(s, text)
+            .into_iter()
+            .map(|(font, t)| self.cv.measure(font, s.size, t))
+            .sum();
         w + s.spacing * s.size * text.chars().count() as f32
     }
 
     fn raw(&mut self, s: Style, x: f32, base: f32, text: &str, color: Color) {
-        let font = self.fonts.id(s.weight);
-        if s.spacing == 0. {
-            self.cv.text(font, s.size, Vec2::new(x, base), text, color);
-        } else {
-            let mut pen = x;
-            let mut buf = [0; 4];
-            for c in text.chars() {
-                let t = c.encode_utf8(&mut buf);
-                self.cv.text(font, s.size, Vec2::new(pen, base), t, color);
-                pen += self.cv.measure(font, s.size, t) + s.spacing * s.size;
+        let mut pen = x;
+        let mut buf = [0; 4];
+        for (font, run) in self.runs(s, text) {
+            if s.spacing == 0. {
+                self.cv.text(font, s.size, Vec2::new(pen, base), run, color);
+                pen += self.cv.measure(font, s.size, run);
+            } else {
+                for c in run.chars() {
+                    let t = c.encode_utf8(&mut buf);
+                    self.cv.text(font, s.size, Vec2::new(pen, base), t, color);
+                    pen += self.cv.measure(font, s.size, t) + s.spacing * s.size;
+                }
             }
         }
     }

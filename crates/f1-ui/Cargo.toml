@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+f1-fonts = { path = "../f1-fonts" }
 f1-core = { path = "../f1-core" }
 f1-render = { path = "../f1-render" }
 engine = { workspace = true }

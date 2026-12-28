@@ -1,17 +1,16 @@
 //! A CPU stand-in for the parts of the 2D canvas API the original uses to draw
 //! its texture atlases, on top of `tiny-skia`.
 //!
-//! Text is set in **Nanum Gothic Bold** (SIL OFL 1.1, `fonts/OFL.txt`). The
-//! original loads Pretendard and Saira from a CDN, so glyph shapes differ;
-//! weights of 800 and above are emboldened synthetically.
+//! Text is set in the original's fonts from `f1-fonts`: Pretendard
+//! ([`Canvas::font`]) and Saira with Pretendard behind it ([`Canvas::saira`]),
+//! both as variable fonts at the requested weight.
 
 use std::f64::consts::PI;
 
 use tiny_skia as sk;
-use ttf_parser::{Face, OutlineBuilder};
+use ttf_parser::{Face, OutlineBuilder, Tag};
 
-/// The bundled font file.
-pub static FONT: &[u8] = include_bytes!("../fonts/NanumGothic-Bold.ttf");
+use f1_fonts::{PRETENDARD, SAIRA, SAIRA_ITALIC};
 
 /// An RGBA8 texture, top row first, not premultiplied.
 ///
@@ -181,6 +180,7 @@ struct State {
     weight: u16,
     px: f64,
     italic: bool,
+    saira: bool,
     align: TextAlign,
     baseline: TextBaseline,
     clip: Option<sk::Mask>,
@@ -192,7 +192,7 @@ pub struct Canvas {
     path: sk::PathBuilder,
     state: State,
     stack: Vec<State>,
-    face: Face<'static>,
+    faces: [Face<'static>; 3],
 }
 
 struct Glyph<'a> {
@@ -254,18 +254,15 @@ impl Canvas {
                 weight: 400,
                 px: 10.0,
                 italic: false,
+                saira: false,
                 align: TextAlign::Left,
                 baseline: TextBaseline::Alphabetic,
                 clip: None,
             },
             stack: Vec::new(),
-            face: Face::parse(FONT, 0).expect("bundled font"),
+            faces: [PRETENDARD, SAIRA, SAIRA_ITALIC]
+                .map(|d| Face::parse(d, 0).expect("bundled font")),
         }
-    }
-
-    /// Replace the font. Returns false if `data` is not a usable face.
-    pub fn set_font_face(&mut self, data: &'static [u8]) -> bool {
-        Face::parse(data, 0).map(|f| self.face = f).is_ok()
     }
 
     pub fn save(&mut self) {
@@ -334,6 +331,31 @@ impl Canvas {
         self.state.weight = weight;
         self.state.px = px;
         self.state.italic = italic;
+        self.state.saira = false;
+    }
+    /// Like [`Self::font`] for a CSS family list that starts with Saira.
+    pub fn saira(&mut self, weight: u16, px: f64, italic: bool) {
+        self.font(weight, px, italic);
+        self.state.saira = true;
+    }
+
+    /// Pretendard and the Saira face in use, at the current weight.
+    fn weighted(&self) -> [Face<'static>; 2] {
+        let st = &self.state;
+        let saira = if st.italic { 2 } else { 1 };
+        [0, saira].map(|i| {
+            let mut f = self.faces[i].clone();
+            f.set_variation(Tag::from_bytes(b"wght"), f32::from(st.weight));
+            f
+        })
+    }
+
+    /// The face that draws `c`, and whether its slant has to be faked.
+    fn pick<'a>(&self, faces: &'a [Face<'static>; 2], c: char) -> (&'a Face<'static>, bool) {
+        match faces[1].glyph_index(c) {
+            Some(_) if self.state.saira => (&faces[1], false),
+            _ => (&faces[0], self.state.italic),
+        }
     }
     pub fn text_align(&mut self, a: TextAlign) {
         self.state.align = a;
@@ -559,11 +581,13 @@ impl Canvas {
     }
 
     fn advance(&self, text: &str) -> f64 {
-        let s = self.state.px / f64::from(self.face.units_per_em());
+        let faces = self.weighted();
         text.chars()
             .map(|c| {
-                let id = self.face.glyph_index(c).unwrap_or_default();
-                f64::from(self.face.glyph_hor_advance(id).unwrap_or(0)) * s
+                let (face, _) = self.pick(&faces, c);
+                let s = self.state.px / f64::from(face.units_per_em());
+                let id = face.glyph_index(c).unwrap_or_default();
+                f64::from(face.glyph_hor_advance(id).unwrap_or(0)) * s
             })
             .sum()
     }
@@ -586,27 +610,30 @@ impl Canvas {
             TextAlign::Center => width / 2.0,
             TextAlign::Right => width,
         };
-        let asc = f64::from(self.face.ascender());
-        let desc = -f64::from(self.face.descender());
+        let faces = self.weighted();
+        let first = &faces[usize::from(st.saira)];
+        let asc = f64::from(first.ascender());
+        let desc = -f64::from(first.descender());
         let em_asc = st.px * asc / (asc + desc);
         let base = y + match st.baseline {
             TextBaseline::Alphabetic => 0.0,
             TextBaseline::Middle => em_asc - st.px / 2.0,
             TextBaseline::Top => em_asc,
         };
-        let s = st.px / f64::from(self.face.units_per_em());
         let mut path = sk::PathBuilder::new();
         for c in text.chars() {
-            let id = self.face.glyph_index(c).unwrap_or_default();
+            let (face, slant) = self.pick(&faces, c);
+            let s = st.px / f64::from(face.units_per_em());
+            let id = face.glyph_index(c).unwrap_or_default();
             let mut g = Glyph {
                 path: &mut path,
                 m: &st.m,
                 origin: (pen, base),
                 scale: (s * squeeze, s),
-                skew: if st.italic { 0.2 } else { 0.0 },
+                skew: if slant { 0.2 } else { 0.0 },
             };
-            self.face.outline_glyph(id, &mut g);
-            pen += f64::from(self.face.glyph_hor_advance(id).unwrap_or(0)) * s * squeeze;
+            face.outline_glyph(id, &mut g);
+            pen += f64::from(face.glyph_hor_advance(id).unwrap_or(0)) * s * squeeze;
         }
         path.finish()
     }
@@ -616,15 +643,6 @@ impl Canvas {
             return;
         };
         self.fill_device(&p);
-        if self.state.weight >= 800 {
-            let style = self.state.fill.clone();
-            let bold = if self.state.weight >= 900 {
-                0.035
-            } else {
-                0.02
-            };
-            self.stroke_device(p, &style, self.state.px * bold, true);
-        }
     }
 
     pub fn stroke_text(&mut self, text: &str, x: f64, y: f64, max_width: Option<f64>) {
