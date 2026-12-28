@@ -1,0 +1,18 @@
+[package]
+name = "f1-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+f1-core = { path = "../f1-core" }
+f1-render = { path = "../f1-render" }
+engine = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ttf-parser = "0.25"
+
+[dev-dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "dx12"] }
+pollster = "1"
+png = "0.18"

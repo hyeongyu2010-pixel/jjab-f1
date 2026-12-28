@@ -1,0 +1,160 @@
+//! `bigmap.js`: the whole circuit; with autopilot a click sets the target.
+use super::{pin, MapShape};
+use crate::gui::{id, Gui, Kind};
+use crate::paint::*;
+use f1_core::track::Track;
+use f1_core::world::{PlayerMode, World};
+use f1_render::Vec2;
+
+/// The map canvas of the original.
+const W: f32 = 1100.;
+const H: f32 = 820.;
+
+#[derive(Default)]
+pub struct BigMap {
+    pub on: bool,
+    shape: Option<(String, MapShape)>,
+}
+
+impl BigMap {
+    pub fn toggle(&mut self) {
+        self.on = !self.on;
+    }
+
+    fn shape(&mut self, t: &Track) -> MapShape {
+        if self.shape.as_ref().is_none_or(|s| s.0 != t.id) {
+            let s = MapShape::new(t, Vec2::new(1000., 720.), Vec2::new(550., 410.), 2);
+            self.shape = Some((t.id.clone(), s));
+        }
+        self.shape
+            .as_ref()
+            .map(|s| s.1.clone())
+            .unwrap_or_else(|| unreachable!())
+    }
+
+    /// Draw it; returns a picked world position `(x, z)`.
+    pub fn draw(&mut self, g: &mut Gui, p: &mut Painter, w: &World) -> Option<(f64, f64)> {
+        if !self.on {
+            return None;
+        }
+        let m = self.shape(&w.track);
+        let size = g.size;
+        g.layer = 1;
+        p.fill(rect(0., 0., size.x, size.y), 0., rgba(15, 17, 19, 0.6));
+        let width = (size.x * 0.94)
+            .min(1000.)
+            .min((size.y * 0.94 - 60.) * W / H);
+        let k = width / W;
+        let card = rect(
+            (size.x - width) / 2.,
+            (size.y - H * k - 56.) / 2.,
+            width,
+            H * k + 56.,
+        );
+        p.fill(card, 12., rgb(0x171b1f));
+        let name = style(20., 800, WHITE);
+        let nw = p.text(
+            name,
+            card.x + 16.,
+            card.y + 13.,
+            Align::Left,
+            w.track.meta.name,
+        );
+        let close = rect(card.right() - 76., card.y + 6., 68., 44.);
+        if g.button(p, id("mapClose"), close, "닫기", Kind::Soft) {
+            self.on = false;
+        }
+        let player = w.player();
+        let car = player
+            .car
+            .filter(|_| player.mode == PlayerMode::Drive)
+            .and_then(|i| w.index_of(i));
+        let ap = w
+            .fsd_car()
+            .and_then(|id| w.index_of(id))
+            .and_then(|i| w.entries[i].ap.as_ref().map(|a| (i, a)));
+        let hint = match ap {
+            None => String::new(),
+            Some((i, a)) => match a.dest {
+                None => "가고 싶은 곳을 누르세요".into(),
+                Some(_) if a.arr => "도착했습니다. 다른 곳을 누르면 다시 출발합니다".into(),
+                Some(d) => {
+                    let n = w.track.n;
+                    let left = ((d.i + n - w.cars[i].loc.i) % n) as f64 * w.track.ds;
+                    if left >= 1000. {
+                        format!("목적지까지 {:.1}km", left / 1000.)
+                    } else {
+                        format!("목적지까지 {left:.0}m")
+                    }
+                }
+            },
+        };
+        let s = style(15., 400, rgb(0xc0c6ca));
+        p.clipped(s, card.x + 28. + nw, card.y + 17., width - nw - 120., &hint);
+
+        let area = rect(card.x, card.y + 56., width, H * k);
+        p.fill(area, 0., rgb(0x39463a));
+        p.cv.save();
+        p.cv.clip_rect(area.pos(), area.size(), 0.);
+        let to = |v: Vec2| area.pos() + v * k;
+        let pts: Vec<Vec2> = m.pts.iter().map(|&v| to(v)).collect();
+        p.line(&pts, (m.road + 8.) * k, rgb(0x000000), true);
+        p.line(&pts, m.road * k, rgb(0xe9ecef), true);
+        let (s0, t) = m.start;
+        let normal = Vec2::new(t.y, -t.x) * (14. / m.k);
+        p.line(
+            &[
+                to((s0 - normal) * m.k + m.off),
+                to((s0 + normal) * m.k + m.off),
+            ],
+            6. * k,
+            RED,
+            false,
+        );
+        if let Some((i, a)) = ap {
+            if let Some(d) = a.dest.filter(|_| !a.arr) {
+                let n = w.track.n;
+                let i0 = w.cars[i].loc.i;
+                let len = (d.i + n - i0) % n;
+                let route: Vec<Vec2> = (0..=len)
+                    .step_by(2)
+                    .map(|q| {
+                        let j = (i0 + q) % n;
+                        to(Vec2::new(w.track.px[j], w.track.pz[j]) * m.k + m.off)
+                    })
+                    .collect();
+                p.line(&route, (m.road * 0.5).max(5.) * k, rgb(0x1f7bff), false);
+            }
+        }
+        let dot = |p: &mut Painter, at: Vec2, r: f32, c| {
+            p.circle(at.x, at.y, (r + 1.5) * k, WHITE);
+            p.circle(at.x, at.y, (r - 1.5) * k, c);
+        };
+        for (i, c) in w.cars.iter().enumerate() {
+            if Some(i) != car && (w.entries[i].driver.is_some() || c.speed > 1.) {
+                dot(p, to(m.map(c.p[0], c.p[2])), 7., rgb(0x6b747b));
+            }
+        }
+        let me = match (&player.ped, car) {
+            (Some(q), None) => Some((q.ped.p[0], q.ped.p[2])),
+            (_, Some(i)) => Some((w.cars[i].p[0], w.cars[i].p[2])),
+            _ => None,
+        };
+        if let Some((x, z)) = me {
+            dot(p, to(m.map(x, z)), 11., RED);
+        }
+        if let Some(d) = ap.and_then(|(_, a)| a.dest) {
+            pin(p, to(m.map(d.x, d.z)), k);
+        }
+        p.cv.restore();
+
+        if g.ptr.pressed && g.over(area) {
+            let q = ((g.ptr.pos - area.pos()) / k - m.off) / m.k;
+            return Some((f64::from(q.x), f64::from(q.y)));
+        }
+        if g.ptr.pressed && !card.contains(g.ptr.pos) {
+            self.on = false;
+        }
+        None
+    }
+}

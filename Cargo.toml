@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/f1-core", "crates/f1-gen", "crates/f1-net", "crates/f1-game", "crates/f1-audio", "crates/f1-render", "crates/f1-scenery", "crates/f1-view"]
+members = ["crates/f1-core", "crates/f1-gen", "crates/f1-net", "crates/f1-game", "crates/f1-audio", "crates/f1-render", "crates/f1-scenery", "crates/f1-view", "crates/f1-ui"]
 # The pinned engine checkout (scripts/setup-engine) is its own workspace.
 exclude = ["vendor"]
 
