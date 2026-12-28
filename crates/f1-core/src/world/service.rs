@@ -40,7 +40,7 @@ impl World {
             self.rope_say(who, RopeNotice::Off, None);
             return;
         }
-        if self.phase == Phase::Grid || self.cars[i].hold {
+        if self.phase != Phase::Race || self.cars[i].hold {
             return self.msg("출발한 뒤에 고리를 걸 수 있어요");
         }
         let Some(target) = aim(&self.cars, &self.cars[i]) else {
@@ -217,7 +217,7 @@ impl World {
 
     /// 지금 견인차를 부를 수 있는 차의 인덱스 (`towable`).
     fn towable(&self) -> Option<usize> {
-        if self.tow.is_some() || self.phase == Phase::Grid {
+        if self.tow.is_some() || self.phase != Phase::Race {
             return None;
         }
         let bad = |i: usize| {
@@ -246,7 +246,7 @@ impl World {
     }
 
     pub(crate) fn auto_tow(&mut self, h: f64) {
-        if !self.options.auto_tow || self.tow.is_some() || self.phase == Phase::Grid {
+        if !self.options.auto_tow || self.tow.is_some() || self.phase != Phase::Race {
             return;
         }
         let Some(i) = self.towable() else { return };

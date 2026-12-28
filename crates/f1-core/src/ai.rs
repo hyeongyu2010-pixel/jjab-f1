@@ -542,6 +542,8 @@ pub struct Driver {
     /// 원본 `car.haltD`: 세울 횡위치.
     pub halt_d: Option<f64>,
     pub tyre_model: AiTyreModel,
+    /// 웜업 바퀴의 지그재그: 목표 횡위치에 더하는 값 (m).
+    pub weave: f64,
     zone: Vec<f32>,
     scratch: Box<Scratch>,
     threats: Vec<Threat>,
@@ -576,6 +578,7 @@ impl Driver {
             halt: 0,
             halt_d: None,
             tyre_model: AiTyreModel::default(),
+            weave: 0.0,
             zone: zones(t),
             scratch: Box::new(Scratch {
                 s: [0.0; M],
@@ -1061,7 +1064,11 @@ impl Driver {
             } else {
                 0.30
             };
-        let (tx, tz, _) = self.target(t, i, f, look, self.off + wob);
+        let mut aim = self.off + wob;
+        if self.weave != 0.0 {
+            aim += self.weave;
+        }
+        let (tx, tz, _) = self.target(t, i, f, look, aim);
         let (dx, dz) = (tx - c.p[0], tz - c.p[2]);
         let (vx, vz) = (c.v[0], c.v[2]);
         let (fx, fz, rx, rz) = (-r_[2], -r_[8], r_[0], r_[6]);
@@ -1180,7 +1187,12 @@ impl Driver {
             hot = max(hot, min(tm.temp_loss_cap, d * d));
             wear = max(wear, w.wear);
         }
-        let wear_k = if f1 {
+        // 온도·마모 모델에서는 지금 접지력을 보고 줄인다
+        let grip = c.tyre_grip();
+        let sim = c.tyre_model.sim.is_some();
+        let wear_k = if sim {
+            grip.powf(0.55) * if f1 { 1.0 } else { self.tyre_model.base }
+        } else if f1 {
             1.0 - self.tyre_model.f1_wear * wear
         } else {
             let a = &self.tyre_model;
@@ -1190,6 +1202,14 @@ impl Driver {
             * (if self.close { 0.982 } else { 1.0 })
             * (1.0 - 0.05 * c.damage);
         vt = min(vt * calm * dirty * wear_k, lim);
+        if sim && wear_k < 0.99 {
+            // 제동 거리도 길어진다
+            let decel = if f1 { 22.0 } else { 7.0 };
+            vt = min(
+                vt,
+                crate::world::grip_limit(t, &self.prof, j % n, wear_k, decel),
+            );
+        }
         self.v_t = vt;
         let ev = vt - v;
         let mut thr = clamp(ev * 0.55 + 0.55, 0.0, 1.0);

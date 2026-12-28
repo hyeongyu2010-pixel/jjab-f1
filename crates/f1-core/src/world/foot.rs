@@ -144,7 +144,7 @@ impl World {
         let Some(i) = self.cur_car() else {
             return false;
         };
-        if self.player().mode != PlayerMode::Drive || self.phase == Phase::Grid && !quick {
+        if self.player().mode != PlayerMode::Drive || self.phase != Phase::Race && !quick {
             return false;
         }
         if self.cars[i].air != 0 && !quick {

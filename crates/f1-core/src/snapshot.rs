@@ -262,6 +262,11 @@ pub struct NetConfig {
     pub skill: f64,
     /// 성능 조절 허용.
     pub tun: bool,
+    /// 타이어 온도·마모 모델. 모두 같아야 한다.
+    pub tyre_sim: bool,
+    /// 웜업 바퀴. 방장은 [`crate::world::World::net_warmup_done`]이 참이 되거나
+    /// 건너뛴 뒤에 [`NetRace::go`]를 정한다.
+    pub warmup: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

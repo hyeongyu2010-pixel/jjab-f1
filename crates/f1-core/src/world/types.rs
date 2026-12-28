@@ -122,6 +122,11 @@ pub struct WorldOptions {
     pub pit_t: PitChoice,
     pub cheat: bool,
     pub p2: Option<SecondPlayer>,
+    /// 타이어 온도·마모에 따른 접지력 변화 ([`crate::vehicles::TyreModel::sim`])와
+    /// AI의 피트 전략. 끄면 원본과 같다.
+    pub tyre_sim: bool,
+    /// 출발 전 웜업 바퀴 (레이스, 포장 서킷).
+    pub warmup_lap: bool,
 }
 
 impl Default for WorldOptions {
@@ -146,6 +151,8 @@ impl Default for WorldOptions {
             pit_t: PitChoice::Same,
             cheat: false,
             p2: None,
+            tyre_sim: false,
+            warmup_lap: false,
         }
     }
 }
@@ -430,6 +437,9 @@ pub struct Entry {
     pub auto_l: usize,
     pub ds: Option<DriftScore>,
     pub no_hail: Option<f64>,
+    /// 타이어 안내와 AI 피트 상태.
+    pub tyre: super::TyreRace,
+    pub warm: super::WarmState,
 }
 
 impl Entry {
@@ -480,6 +490,8 @@ impl Entry {
             auto_l: 0,
             ds: None,
             no_hail: None,
+            tyre: Default::default(),
+            warm: Default::default(),
         }
     }
 }

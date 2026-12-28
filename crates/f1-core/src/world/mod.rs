@@ -22,6 +22,8 @@ mod race;
 mod rng;
 mod service;
 mod types;
+mod tyres;
+mod warmup;
 
 use std::sync::Arc;
 
@@ -29,6 +31,9 @@ pub use events::{Event, EventKind, FlyStage, FsdNotice, RopeNotice};
 pub use rng::Rng;
 pub use service::Broken;
 pub use types::*;
+pub(crate) use tyres::grip_limit;
+pub use tyres::{PitReason, PitStop, TyreHud, TyreRace, WheelHud};
+pub use warmup::WarmState;
 
 use crate::ai::{lap_sim, zones, Driver, DriverOpts, Obstacle, PedObstacle};
 use crate::jsmath::{clamp, hypot, round, sin};
@@ -106,6 +111,8 @@ pub struct Best {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
+    /// 웜업 바퀴 (`warmup_lap`을 켰을 때만).
+    Warmup,
     /// 출발등이 켜지는 중.
     Grid,
     Race,
@@ -135,6 +142,8 @@ pub struct World {
     pub time: f64,
     pub race_t: f64,
     acc: f64,
+    /// 웜업 바퀴를 시작하고 지난 시간.
+    warm_t: f64,
     pub tk: u64,
     pub phase: Phase,
     /// 켜진 출발등 수.
@@ -216,6 +225,7 @@ impl World {
             time: 0.0,
             race_t: 0.0,
             acc: 0.0,
+            warm_t: 0.0,
             tk: 0,
             phase: Phase::Grid,
             lights: 0,
@@ -470,6 +480,9 @@ impl World {
         if self.options.mode == GameMode::Free && self.options.p2.is_none() {
             self.exit(true);
         }
+        if self.net.is_none() && self.wants_warmup() {
+            self.start_warmup();
+        }
     }
 
     pub(crate) fn grid_slot(&mut self, i: usize, g: usize) {
@@ -495,7 +508,9 @@ impl World {
         self.next_id += 1;
         self.cars.push(c);
         self.entries.push(Entry::new(pilot));
-        self.cars.len() - 1
+        let i = self.cars.len() - 1;
+        self.fit_tyre_model(i);
+        i
     }
 
     /// 그 차의 지금 성능으로 구한 속도 프로파일 (`lapSim(..., .93).v`).
@@ -620,7 +635,7 @@ impl World {
                     }
                 }
             }
-        } else {
+        } else if self.phase == Phase::Race {
             self.race_t += dt;
         }
         self.acc += dt;
@@ -637,7 +652,7 @@ impl World {
             let id = self.cars[i].id;
             let own = self.own(id);
             let c = &mut self.cars[i];
-            c.god = self.options.god && own || c.fsd == 1;
+            c.god = self.options.god && own || c.fsd == 1 || self.phase == Phase::Warmup;
             if c.fly_cd > 0.0 {
                 c.fly_cd -= h;
             }
@@ -736,11 +751,17 @@ impl World {
         self.step_ped(h);
         self.step_npcs(h);
         self.trans(h);
-        if self.phase != Phase::Grid {
+        if self.phase == Phase::Warmup {
+            self.warmup_tick(h);
+        }
+        if self.phase == Phase::Race {
             if self.net.is_some() {
                 self.net_scoring(h);
             }
             self.scoring(h);
+            if self.options.tyre_sim && self.tk % 10 == 0 {
+                self.tyre_tick();
+            }
         }
     }
 
@@ -789,7 +810,16 @@ impl World {
         } else if self.players.len() > 1 && self.players[1].car == Some(id) {
             self.as_player(1, |w| w.pilot_car(i, h));
         } else if self.entries[i].driver.is_some() && self.cars[i].driver == DriverKind::Ai {
-            self.drive_ai(i, h);
+            if self.phase == Phase::Warmup && self.entries[i].racer {
+                self.drive_warm(i, h);
+            } else if self.entries[i].tyre.pit.is_some() && self.entries[i].ret == 0.0 {
+                self.drive_pit(i, h);
+            } else {
+                if self.cars[i].pit_lane {
+                    self.pit_abort(i);
+                }
+                self.drive_ai(i, h);
+            }
             // 리타이어하면 원본은 로프 처리를 건너뛰고 제어만 한다
             if self.cars[i].driver == DriverKind::None {
                 self.control_physics(i);
@@ -806,6 +836,9 @@ impl World {
                 d.tried = 0;
             }
         } else {
+            if self.cars[i].pit_lane || self.entries[i].tyre.pit.is_some() {
+                self.pit_abort(i);
+            }
             let park_roll = self.entries[i].park_roll;
             let c = &mut self.cars[i];
             c.thr = 0.0;
@@ -843,13 +876,13 @@ impl World {
             .iter()
             .chain(b.iter())
             // 온라인에서 소식이 끊긴 차는 보이지 않는 것으로 친다
-            .filter(move |o| !peds_only && !o.ghost)
+            .filter(move |o| !peds_only && !o.ghost && !o.pit_lane)
             .map(Obstacle::Car)
             .chain(self.obs_peds.iter().map(|&p| Obstacle::Ped(p)));
         d.update(c, &self.track, h, Some(cars));
     }
 
-    fn drive_ai(&mut self, i: usize, h: f64) {
+    pub(crate) fn drive_ai(&mut self, i: usize, h: f64) {
         let t = self.track.clone();
         let mut d = self.entries[i].driver.take().expect("ai");
         if self.entries[i].finished != 0 && self.entries[i].fin_cool {
@@ -922,7 +955,8 @@ impl World {
         for i in 0..self.cars.len() {
             for j in i + 1..self.cars.len() {
                 let (a, b) = (&self.cars[i], &self.cars[j]);
-                if a.towed || b.towed {
+                // 피트 차로의 AI는 서로 비켜 지나간 것으로 친다
+                if a.towed || b.towed || a.pit_lane || b.pit_lane {
                     continue;
                 }
                 if let Some(t) = &self.tow {

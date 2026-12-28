@@ -425,6 +425,8 @@ pub struct Car {
     pub ghost: bool,
     pub asleep: bool,
     pub parked: bool,
+    /// AI가 피트에 드나드는 중: 다른 차와 부딪히지 않는다.
+    pub pit_lane: bool,
     pub kin: bool,
     pub towed: bool,
     pub wait_tow: bool,
@@ -544,6 +546,7 @@ impl Car {
             ghost: false,
             asleep: false,
             parked: false,
+            pit_lane: false,
             kin: false,
             towed: false,
             wait_tow: false,
@@ -1019,7 +1022,10 @@ impl Car {
     }
 
     pub fn set_tyre(&mut self, t: TyreId) {
-        let start_temp = self.tyre_model.start_temp;
+        let start_temp = match &self.tyre_model.sim {
+            Some(s) => s.pit_temp(t),
+            None => self.tyre_model.start_temp,
+        };
         self.tyre = t;
         for w in &mut self.wh {
             w.wear = 0.0;

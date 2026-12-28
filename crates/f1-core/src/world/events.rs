@@ -1,5 +1,6 @@
 //! `World.ev`: 화면, 소리, 네트워크가 읽는 순서 있는 사건 큐.
 
+use super::PitReason;
 use crate::vehicles::TyreId;
 
 /// 사건 하나. `who`는 어느 플레이어 화면의 일인지(0: 1P, 1: 2P)이다.
@@ -132,6 +133,21 @@ pub enum EventKind {
         car: usize,
         npc: usize,
     },
+    /// `tyre_sim`: 곧 피트에 들어와야 한다. 띄울지는 UI의 설정이 정한다.
+    PitSoon {
+        car: usize,
+        reason: PitReason,
+        /// 남은 거리에 맞는 타이어.
+        compound: TyreId,
+        text: String,
+    },
+    /// `tyre_sim`: 이번 랩에 들어와야 한다.
+    PitNow {
+        car: usize,
+        reason: PitReason,
+        compound: TyreId,
+        text: String,
+    },
     Exit,
     /// 달리는 차에서 뛰어내림.
     Bail,
@@ -210,6 +226,8 @@ impl EventKind {
             E::Finish { .. } => "finish",
             E::Pit { .. } => "pit",
             E::Retire { .. } => "retire",
+            E::PitSoon { .. } => "pitsoon",
+            E::PitNow { .. } => "pitnow",
             E::Exit => "exit",
             E::Bail => "bail",
             E::Enter { .. } => "enter",

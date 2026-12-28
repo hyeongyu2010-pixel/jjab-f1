@@ -12,7 +12,7 @@ impl World {
             let mut f = 0.0;
             if c.v_f > 25.0 {
                 for o in &self.cars {
-                    if o.id == c.id || o.v_f < 25.0 || o.air != 0 || c.air != 0 {
+                    if o.id == c.id || o.pit_lane || o.v_f < 25.0 || o.air != 0 || c.air != 0 {
                         continue;
                     }
                     let mut g = (o.loc.i as f64 - c.loc.i as f64) * t.ds;

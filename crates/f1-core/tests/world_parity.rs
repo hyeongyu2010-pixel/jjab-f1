@@ -58,6 +58,8 @@ fn options(o: &Value) -> WorldOptions {
     assist.brake = flag(&a["brake"]);
     assist.gear = flag(&a["gear"]);
     WorldOptions {
+        tyre_sim: false,
+        warmup_lap: false,
         mode: match o["mode"].as_str().unwrap() {
             "race" => GameMode::Race,
             "time" => GameMode::Time,

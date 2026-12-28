@@ -497,6 +497,9 @@ impl Car {
         let tm = self.tyre_model;
         let mfn = mfn();
         let pushed = self.push.is_some();
+        let mean_fz = tm.sim.map_or(0.0, |_| {
+            (self.wh.iter().map(|w| w.fz).sum::<f64>() / 4.0).max(500.0)
+        });
         let mut ground = 0u32;
         for i in 0..4 {
             let mut w = self.wh[i];
@@ -587,17 +590,27 @@ impl Car {
             let av = m::abs(vlong);
             let vref = m::max(av, 3.2);
             // 타이어 상태 → 마찰
-            let dtm = (w.temp - compound.t)
-                / if w.temp < compound.t {
-                    tm.window_cold
-                } else {
-                    tm.window_hot
-                };
-            let g_t = 1.0
-                - tm.temp_grip_loss
-                    * m::min(tm.temp_loss_cap, dtm * dtm)
-                    * (1.0 - tm.hold_factor * gp.hold);
-            let g_w = 1.0 - tm.wear_quad * w.wear * w.wear - tm.wear_lin * w.wear;
+            let (g_t, g_w, c_mu) = if let Some(sim) = &tm.sim {
+                let scale = if cheat { 0.0 } else { sim.scale };
+                (
+                    crate::tyre::temp_grip(w.temp, self.tyre, scale),
+                    crate::tyre::wear_grip(w.wear, scale),
+                    crate::tyre::SIM_MU[self.tyre as usize],
+                )
+            } else {
+                let dtm = (w.temp - compound.t)
+                    / if w.temp < compound.t {
+                        tm.window_cold
+                    } else {
+                        tm.window_hot
+                    };
+                let g_t = 1.0
+                    - tm.temp_grip_loss
+                        * m::min(tm.temp_loss_cap, dtm * dtm)
+                        * (1.0 - tm.hold_factor * gp.hold);
+                let g_w = 1.0 - tm.wear_quad * w.wear * w.wear - tm.wear_lin * w.wear;
+                (g_t, g_w, compound.mu)
+            };
             let off = if o.e < -1.0 { 0.0 } else { 0.02 };
             let loose = o.surf == 2 || o.surf == 3 || o.surf > 5;
             let loose_grip = if loose {
@@ -606,7 +619,7 @@ impl Car {
                 0.0
             };
             let mut mu = s.grip
-                * compound.mu
+                * c_mu
                 * g_t
                 * g_w
                 * (SURF_MU[surf] + (SURF_MU_OFF[surf] - SURF_MU[surf]) * of + loose_grip - off)
@@ -737,21 +750,36 @@ impl Car {
             w.cz = pz - uz * gap;
             // 온도/마모
             let vs = m::hypot2(om * rw - vlong, vlat);
-            let heat = m::min(vs, 30.0) * m::hypot2(f_long, f_lat) / (gl * gl);
-            let ev = if pushed { tm.push_heat } else { 1.0 };
-            w.temp += dt
-                * (heat * tm.heat_rate * (if fr { tm.heat_front } else { tm.heat_rear }) * ev
-                    - (w.temp - tm.ambient) * (tm.cooling + av * tm.cooling_speed)
-                    - (w.temp - w.core) * tm.core_exchange
-                    + n * av * tm.load_heat * ev);
-            w.core += dt * (w.temp - w.core) * tm.core_rate;
-            if w.temp > tm.max_temp {
-                w.temp = tm.max_temp;
+            if let Some(sim) = &tm.sim {
+                sim.step(
+                    &mut w,
+                    self.tyre,
+                    m::hypot2(f_long, f_lat) / gl,
+                    n / mean_fz,
+                    vs,
+                    av,
+                    loose && of == 0.0,
+                    !cheat && !self.god,
+                    dt,
+                );
+            } else {
+                let heat = m::min(vs, 30.0) * m::hypot2(f_long, f_lat) / (gl * gl);
+                let ev = if pushed { tm.push_heat } else { 1.0 };
+                w.temp += dt
+                    * (heat * tm.heat_rate * (if fr { tm.heat_front } else { tm.heat_rear }) * ev
+                        - (w.temp - tm.ambient) * (tm.cooling + av * tm.cooling_speed)
+                        - (w.temp - w.core) * tm.core_exchange
+                        + n * av * tm.load_heat * ev);
+                w.core += dt * (w.temp - w.core) * tm.core_rate;
+                if w.temp > tm.max_temp {
+                    w.temp = tm.max_temp;
+                }
+                w.wear = m::min(
+                    1.0,
+                    w.wear
+                        + heat * dt * tm.wear_rate * compound.wear * if cheat { 0.0 } else { 1.0 },
+                );
             }
-            w.wear = m::min(
-                1.0,
-                w.wear + heat * dt * tm.wear_rate * compound.wear * if cheat { 0.0 } else { 1.0 },
-            );
             self.wh[i] = w;
         }
         self.on_track = Some(on_track);

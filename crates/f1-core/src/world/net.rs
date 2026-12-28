@@ -56,6 +56,8 @@ impl World {
     ) -> World {
         options.mode = setup.race.cfg.mode;
         options.p2 = None;
+        options.tyre_sim = setup.race.cfg.tyre_sim;
+        options.warmup_lap = setup.race.cfg.warmup;
         let mut w = World::empty(track, terrain, options, ctx, rng);
         w.net = Some(Box::new(NetState::new(setup)));
         w.net_populate();
@@ -350,6 +352,10 @@ impl World {
         let mine = self.players[0].me;
         let pit_start = self.nc(mine).pit_start;
         let race = self.options.mode == GameMode::Race;
+        // 방장이 `go`를 정하기 전까지 웜업 바퀴를 돈다
+        if !late && !pit_start && self.ns().race.go.is_none() && self.wants_warmup() {
+            self.start_warmup();
+        }
         if late || race && pit_start {
             self.phase = Phase::Race;
             for c in &mut self.cars {
@@ -537,6 +543,9 @@ impl World {
         self.packets(now, &f.packets);
         self.leavers();
         let (go, mode) = (self.ns().race.go, self.ns().race.cfg.mode);
+        if go.is_some() {
+            self.finish_warmup();
+        }
         if self.phase == Phase::Grid {
             let t = go.map_or(-1.0, |go| (f.now - go) / 1000.0);
             self.light_t = max(0.0, t);
@@ -563,7 +572,7 @@ impl World {
                 }
             }
         }
-        if self.phase != Phase::Grid {
+        if self.phase == Phase::Race {
             self.race_t = match go {
                 Some(go) if mode == GameMode::Race => {
                     max(0.0, (f.now - go) / 1000.0 - self.go_at - 0.6)
@@ -1616,7 +1625,7 @@ impl World {
         let Some(i) = id.and_then(|id| self.index_of(id)) else {
             return;
         };
-        if !self.net_mine(i) || self.phase == Phase::Grid {
+        if !self.net_mine(i) || self.phase != Phase::Race {
             return;
         }
         self.drop_tow();

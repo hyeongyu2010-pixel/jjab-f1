@@ -125,7 +125,15 @@ impl World {
         }
         if assist.brake && c.gear > 0 && self.phase == Phase::Race {
             let j = t.idx(c.loc.i as i64 + round((v * 0.06 + 1.0) / t.ds) as i64);
-            let limit = f64::from(self.players[self.sw].prof[j]);
+            let mut limit = f64::from(self.players[self.sw].prof[j]);
+            // 식거나 닳은 타이어는 더 일찍 더 많이 줄인다
+            let grip = c.tyre_grip();
+            if grip < 0.995 {
+                let prof = &self.players[self.sw].prof;
+                let k = grip.powf(0.55);
+                let decel = if f1 { 22.0 } else { 7.0 };
+                limit = min(limit, super::tyres::grip_limit(&t, prof, j, k, decel));
+            }
             if v > limit + 0.6 {
                 thr = 0.0;
                 brk = max(brk, clamp((v - limit - 0.3) * 0.4, 0.0, 1.0));
@@ -360,7 +368,7 @@ impl World {
             }
             return;
         }
-        if self.phase == Phase::Grid || c.hold {
+        if self.phase != Phase::Race || c.hold {
             return self.msg("출발한 뒤에 날 수 있어요");
         }
         if c.dead || c.towed || c.wait_tow || c.kin {

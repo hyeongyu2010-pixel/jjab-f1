@@ -1552,6 +1552,8 @@ pub struct TyreModel {
     pub core_rate: f64,
     pub wear_rate: f64,
     pub max_temp: f64,
+    /// 온도·마모 모델 ([`TyreModel::sim`]). `None`이면 위의 원본 식.
+    pub sim: Option<crate::tyre::SimTyres>,
 }
 
 impl TyreModel {
@@ -1579,6 +1581,7 @@ impl TyreModel {
             core_rate: 0.035,
             wear_rate: 2.1e-9,
             max_temp: 180.0,
+            sim: None,
         }
     }
 }

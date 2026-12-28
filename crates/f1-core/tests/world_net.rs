@@ -48,6 +48,8 @@ fn race() -> NetRace {
             hc: VehicleId::F1,
             skill: 0.97,
             tun: false,
+            tyre_sim: false,
+            warmup: false,
         },
     }
 }
