@@ -272,11 +272,18 @@ impl Post {
         rays: bool,
         output: &wgpu::TextureView,
         viewport: [u32; 4],
+        marks: &mut Option<crate::Marks>,
     ) {
         let white = &gpu.white;
         let depth = &t.resolved_depth;
         let none = gpu.uniform(&[0f32; 4]);
+        let mut mark = |encoder: &mut wgpu::CommandEncoder, label| {
+            if let Some(m) = marks {
+                m.mark(encoder, label);
+            }
+        };
         self.resolve_depth(gpu, encoder, t);
+        mark(encoder, "depth resolve");
         let run = |encoder: &mut wgpu::CommandEncoder,
                    target: &wgpu::TextureView,
                    pipeline: &wgpu::RenderPipeline,
@@ -293,6 +300,7 @@ impl Post {
                 &none,
                 [white, white, depth, white, white],
             );
+            mark(encoder, "ssao");
         }
         let mut bloom = None;
         if q.bloom && !t.down.is_empty() {
@@ -319,6 +327,7 @@ impl Post {
                 source = &t.up[i];
             }
             bloom = Some(source);
+            mark(encoder, "bloom");
         }
         if rays {
             if let Some(ray) = &t.ray {
@@ -329,6 +338,7 @@ impl Post {
                     &none,
                     [&t.color, white, depth, white, white],
                 );
+                mark(encoder, "god rays");
             }
         }
         let ao = t.ao.as_ref().map_or(white, |a| &a.0);
@@ -336,6 +346,7 @@ impl Post {
         let bloom = bloom.unwrap_or(&gpu.black);
         let bind = self.bind(gpu, uniform, &none, [&t.color, bloom, depth, ao, ray]);
         fullscreen(encoder, output, &self.out, &bind, Some(viewport));
+        mark(encoder, "composite");
     }
 }
 

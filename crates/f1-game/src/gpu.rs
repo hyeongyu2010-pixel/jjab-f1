@@ -1,6 +1,7 @@
 //! `f1-render` as the engine's GPU renderer, with GPU timing for `--stats`.
 use engine::gpu::{wgpu, GpuFrame, GpuRenderer};
-use f1_render::{RenderTarget, Renderer};
+use f1_render::{Marks, RenderTarget, Renderer};
+use std::collections::BTreeMap;
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -22,6 +23,8 @@ pub struct FrameInfo {
     pub encode: Vec<f32>,
     /// GPU time of the renderer's commands, milliseconds.
     pub gpu: Vec<f32>,
+    /// GPU milliseconds per pass.
+    pub passes: BTreeMap<&'static str, Vec<f32>>,
     pub adapter: String,
 }
 
@@ -38,7 +41,7 @@ impl FrameInfo {
     }
 }
 
-/// Two timestamps around the frame, read back a few frames later.
+/// Timestamps between the passes, read back a few frames later.
 struct Timer {
     set: wgpu::QuerySet,
     resolve: wgpu::Buffer,
@@ -48,7 +51,11 @@ struct Timer {
     pending: bool,
     mapping: bool,
     period: f32,
+    /// Labels of the frame being read back.
+    labels: Vec<&'static str>,
 }
+
+const MARKS: u32 = 64;
 
 impl Timer {
     fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
@@ -60,7 +67,7 @@ impl Timer {
         let buffer = |usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("frame time"),
-                size: 16,
+                size: u64::from(MARKS) * 8,
                 usage,
                 mapped_at_creation: false,
             })
@@ -69,7 +76,7 @@ impl Timer {
             set: device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("frame time"),
                 ty: wgpu::QueryType::Timestamp,
-                count: 2,
+                count: MARKS,
             }),
             resolve: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC),
             read: buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST),
@@ -77,20 +84,30 @@ impl Timer {
             pending: false,
             mapping: false,
             period: queue.get_timestamp_period(),
+            labels: Vec::new(),
         })
     }
 
     /// Collect a finished measurement. True if a new one can start.
-    fn collect(&mut self, out: &mut Vec<f32>) -> bool {
+    fn collect(&mut self, info: &mut FrameInfo) -> bool {
         if self.mapping && self.ready.load(Ordering::Acquire) {
             {
                 let data = self.read.slice(..).get_mapped_range().expect("mapped");
                 let at = |i: usize| {
                     u64::from_le_bytes(data[i * 8..i * 8 + 8].try_into().expect("8 bytes"))
                 };
-                let ns = at(1).saturating_sub(at(0)) as f32 * self.period;
-                if out.len() < 100_000 {
-                    out.push(ns / 1e6);
+                let ms =
+                    |a: usize, b: usize| at(b).saturating_sub(at(a)) as f32 * self.period / 1e6;
+                if info.gpu.len() < 100_000 && self.labels.len() > 1 {
+                    info.gpu.push(ms(0, self.labels.len() - 1));
+                    // Split screen repeats labels: sum them for the frame.
+                    let mut frame = BTreeMap::new();
+                    for (i, &label) in self.labels.iter().enumerate().skip(1) {
+                        *frame.entry(label).or_insert(0.) += ms(i - 1, i);
+                    }
+                    for (label, t) in frame {
+                        info.passes.entry(label).or_default().push(t);
+                    }
                 }
             }
             self.read.unmap();
@@ -156,6 +173,16 @@ impl GpuRenderer for Hook {
         f1_render::required_limits(adapter, base)
     }
 
+    // One queued frame instead of two, to show input sooner.
+    fn frame_latency(&self) -> u32 {
+        1
+    }
+
+    // A third less GPU time than Direct3D 12 on the Intel Arc it was timed on.
+    fn prefer_vulkan(&self) -> bool {
+        true
+    }
+
     fn device_created(&mut self) {
         self.renderer.borrow_mut().reset_device();
         self.timer = None;
@@ -183,12 +210,18 @@ impl GpuRenderer for Hook {
         let measure = match &mut self.timer {
             Some(t) => {
                 let _ = frame.device.poll(wgpu::PollType::Poll);
-                t.collect(&mut info.gpu)
+                t.collect(&mut info)
             }
             None => false,
         };
         if let (true, Some(t)) = (measure, &self.timer) {
-            frame.encoder.write_timestamp(&t.set, 0);
+            let mut marks = Marks {
+                set: t.set.clone(),
+                labels: Vec::new(),
+                capacity: MARKS,
+            };
+            marks.mark(frame.encoder, "start");
+            self.renderer.borrow_mut().marks = Some(marks);
         }
         let start = Instant::now();
         {
@@ -213,12 +246,17 @@ impl GpuRenderer for Hook {
         if info.encode.len() < 100_000 {
             info.encode.push(start.elapsed().as_secs_f32() * 1000.);
         }
-        if let (true, Some(t)) = (measure, &mut self.timer) {
-            frame.encoder.write_timestamp(&t.set, 1);
-            frame.encoder.resolve_query_set(&t.set, 0..2, &t.resolve, 0);
+        let marks = self.renderer.borrow_mut().marks.take();
+        if let (Some(mut marks), Some(t)) = (marks, &mut self.timer) {
+            marks.mark(frame.encoder, "canvas and ui");
+            let count = marks.labels.len() as u32;
             frame
                 .encoder
-                .copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, 16);
+                .resolve_query_set(&t.set, 0..count, &t.resolve, 0);
+            frame
+                .encoder
+                .copy_buffer_to_buffer(&t.resolve, 0, &t.read, 0, u64::from(count) * 8);
+            t.labels = marks.labels;
             t.pending = true;
         }
         Ok(())

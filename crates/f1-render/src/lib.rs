@@ -111,7 +111,28 @@ pub struct Stats {
     pub msaa: u32,
 }
 
+/// GPU timestamps written between passes, for profiling. The device needs
+/// `TIMESTAMP_QUERY_INSIDE_ENCODERS`.
+pub struct Marks {
+    pub set: wgpu::QuerySet,
+    /// One entry per timestamp written: the work that ended there.
+    pub labels: Vec<&'static str>,
+    pub capacity: u32,
+}
+
+impl Marks {
+    pub fn mark(&mut self, encoder: &mut wgpu::CommandEncoder, label: &'static str) {
+        let at = self.labels.len() as u32;
+        if at < self.capacity {
+            encoder.write_timestamp(&self.set, at);
+            self.labels.push(label);
+        }
+    }
+}
+
 pub struct Renderer {
+    /// Set to time the passes of the next frame.
+    pub marks: Option<Marks>,
     meshes: Arena<MeshEntry>,
     textures: Arena<TextureEntry>,
     materials: Arena<MaterialEntry>,
@@ -153,6 +174,7 @@ impl Default for Renderer {
 impl Renderer {
     pub fn new(quality: Quality) -> Self {
         Self {
+            marks: None,
             meshes: Arena::default(),
             textures: Arena::default(),
             materials: Arena::default(),

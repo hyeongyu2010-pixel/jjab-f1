@@ -1420,9 +1420,17 @@ fn frame(
                 pass.set_bind_group(0, &vs_binds[1 + c], &[]);
                 pass.set_bind_group(2, &state.bones_bind, &[]);
                 draw_batches(&mut pass, r, state, batches, &mut stats);
+                drop(pass);
+                let names = ["shadow 0", "shadow 1", "shadow 2", "shadow 3"];
+                if let Some(m) = &mut r.marks {
+                    m.mark(target.encoder, names[c.min(3)]);
+                }
             }
             if i == 0 {
                 probe_passes(target.encoder, r, state, &faces, &mut stats);
+                if let Some(m) = &mut r.marks {
+                    m.mark(target.encoder, "reflection cube");
+                }
             }
             let targets = state.targets.as_ref().expect("targets");
             {
@@ -1433,6 +1441,9 @@ fn frame(
                 pass.set_pipeline(state.dome.as_ref().expect("dome"));
                 pass.draw(0..3, 0..1);
                 draw_batches(&mut pass, r, state, &list.transparent, &mut stats);
+            }
+            if let Some(m) = &mut r.marks {
+                m.mark(target.encoder, "scene");
             }
 
             let camera = &view.camera;
@@ -1508,6 +1519,7 @@ fn frame(
                 rays,
                 &output,
                 [origin[0], origin[1], out[0], out[1]],
+                &mut r.marks,
             );
         }
     }

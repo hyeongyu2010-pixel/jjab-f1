@@ -1,9 +1,10 @@
 //! Real sockets on the loopback interface, driven by a virtual clock.
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
-use engine::net::{Channel, Discovery, Protocol, Session};
+use engine::net::{Browser, Channel, Discovery, Protocol, Session};
 use f1_core::circuits::circuit;
 use f1_core::physics::PhysicsContext;
 use f1_core::snapshot::{NetProfile, Snapshot};
@@ -29,7 +30,19 @@ fn profile(name: &str) -> NetProfile {
     }
 }
 
-/// Each test has its own discovery port so that they do not see each other.
+/// The tests use real sockets and a virtual clock: one at a time, so that a
+/// small machine can deliver the datagrams in time.
+fn alone() -> MutexGuard<'static, ()> {
+    static SOCKETS: Mutex<()> = Mutex::new(());
+    SOCKETS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A port nobody is using, for a test's discovery.
+fn free_port() -> u16 {
+    let socket = UdpSocket::bind((LOCAL, 0)).unwrap();
+    socket.local_addr().unwrap().port()
+}
+
 fn net(name: &str, port: u16) -> Net {
     let mut discovery = Discovery::local();
     discovery.port = port;
@@ -128,18 +141,34 @@ impl Rig {
         for (n, e) in self.nets.iter_mut().zip(&mut self.events) {
             e.extend(n.poll(self.now));
         }
-        std::thread::yield_now();
+        // Give the datagrams real time to arrive.
+        std::thread::sleep(Duration::from_millis(1));
     }
 
     #[track_caller]
     fn until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
-        for _ in 0..3000 {
+        let start = Instant::now();
+        let mut steps = 0;
+        // Generous: at least this many steps and this long.
+        while steps < 4000 || start.elapsed() < Duration::from_secs(20) {
             if done(self) {
                 return;
             }
             self.step();
+            steps += 1;
         }
-        panic!("never happened: {what}");
+        for (i, net) in self.nets.iter_mut().enumerate() {
+            eprintln!(
+                "net {i}: lobby {:?} notice {:?} events {:?}",
+                net.lobby().map(|l| (l.members.len(), l.racing)),
+                net.notice(),
+                self.events[i].len()
+            );
+        }
+        panic!(
+            "never happened: {what} ({steps} steps, {:?})",
+            start.elapsed()
+        );
     }
 
     fn members(&self, i: usize) -> usize {
@@ -207,15 +236,56 @@ fn monza() -> (Arc<Track>, Arc<Terrain>) {
     (track, terrain)
 }
 
+/// Whether the engine's own advertisements arrive on this machine at all.
+fn multicast_works() -> Result<(), String> {
+    let mut discovery = Discovery::local();
+    discovery.port = free_port();
+    let protocol = Protocol::new("multicast-probe", 1).map_err(|e| format!("{e:?}"))?;
+    let mut host = Session::host(SocketAddrV4::new(LOCAL, 0), protocol, 1)
+        .map_err(|e| format!("host: {e:?}"))?;
+    let room = engine::net::Room::new(1, "probe").map_err(|e| format!("{e:?}"))?;
+    host.advertise(discovery, room)
+        .map_err(|e| format!("advertise: {e:?}"))?;
+    let mut browser = Browser::listen(protocol, discovery).map_err(|e| format!("listen: {e:?}"))?;
+    let mut events = Vec::new();
+    for step in 1..3000_u64 {
+        host.poll(step * 16, &mut events)
+            .map_err(|e| format!("announce: {e:?}"))?;
+        let found = browser.poll(step * 16);
+        if !found.map_err(|e| format!("browse: {e:?}"))?.is_empty() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    Err("no advertisement arrived".into())
+}
+
 #[test]
-fn two_players_find_each_other_and_race_to_the_same_result() {
-    let mut rig = Rig::new(vec![net("host", 43110), net("guest", 43110)]);
+fn a_room_is_found_and_joined_from_the_list() {
+    let _alone = alone();
+    if let Err(why) = multicast_works() {
+        eprintln!("skipped: no multicast on this machine ({why})");
+        return;
+    }
+    let port = free_port();
+    let mut rig = Rig::new(vec![net("host", port), net("guest", port)]);
     rig.nets[0].host("Ann", "Ann's room");
     rig.until("room listed", |r| !r.nets[1].rooms().is_empty());
     let room = rig.nets[1].rooms()[0].clone();
     assert_eq!((room.name.as_str(), room.players), ("Ann's room", 1));
     assert_eq!(room.track, "spa");
     rig.nets[1].join("Bob", &room.id);
+    rig.until("joined", |r| r.members(0) == 2 && r.members(1) == 2);
+}
+
+#[test]
+fn two_players_race_to_the_same_result() {
+    let _alone = alone();
+    let port = free_port();
+    let mut rig = Rig::new(vec![net("host", port), net("guest", port)]);
+    rig.nets[0].host("Ann", "Ann's room");
+    let address = rig.address();
+    rig.nets[1].connect("Bob", &address);
     rig.until("joined", |r| r.members(0) == 2 && r.members(1) == 2);
 
     let mut cfg = rig.nets[0].lobby().unwrap().cfg;
@@ -307,9 +377,11 @@ fn mine(w: &World) -> usize {
 
 #[test]
 fn eight_players_with_loss_and_reordering() {
-    let mut rig = Rig::gather(43111, 8, true);
+    let _alone = alone();
+    let port = free_port();
+    let mut rig = Rig::gather(port, 8, true);
     // A ninth is turned away.
-    let mut ninth = net("P8", 43111);
+    let mut ninth = net("P8", port);
     ninth.connect("P8", &rig.address());
     rig.nets.push(ninth);
     rig.events.push(Vec::new());
@@ -368,10 +440,12 @@ fn eight_players_with_loss_and_reordering() {
 
 #[test]
 fn a_late_player_joins_and_a_lost_one_is_dropped() {
-    let mut rig = Rig::gather(43112, 2, false);
+    let _alone = alone();
+    let port = free_port();
+    let mut rig = Rig::gather(port, 2, false);
     rig.nets[0].start();
     rig.until("started", |r| r.started(1));
-    rig.nets.push(net("late", 43112));
+    rig.nets.push(net("late", port));
     rig.events.push(Vec::new());
     let address = rig.address();
     rig.nets[2].connect("late", &address);
@@ -389,7 +463,8 @@ fn a_late_player_joins_and_a_lost_one_is_dropped() {
 
 #[test]
 fn the_host_leaving_ends_the_room() {
-    let mut rig = Rig::gather(43113, 3, false);
+    let _alone = alone();
+    let mut rig = Rig::gather(free_port(), 3, false);
     // A client leaving only removes itself.
     rig.nets[2].leave();
     rig.until("one left", |r| r.members(0) == 2 && r.members(1) == 2);
@@ -401,7 +476,7 @@ fn the_host_leaving_ends_the_room() {
     assert!(rig.nets[1].notice().is_some());
 
     // And a host that simply vanishes is noticed too.
-    let mut rig = Rig::gather(43113, 2, false);
+    let mut rig = Rig::gather(free_port(), 2, false);
     let host = rig.nets.remove(0);
     rig.events.remove(0);
     std::mem::forget(host);
@@ -411,7 +486,8 @@ fn the_host_leaving_ends_the_room() {
 
 #[test]
 fn a_hostile_client_is_thrown_out() {
-    let mut rig = Rig::gather(43114, 2, false);
+    let _alone = alone();
+    let mut rig = Rig::gather(free_port(), 2, false);
     let address: SocketAddrV4 = rig.address().parse().unwrap();
     let protocol = Protocol::new("f1-circuit-racer", f1_net::VERSION).unwrap();
     let attacks: [(Channel, Vec<u8>); 5] = [
@@ -588,7 +664,8 @@ fn driven(w: &World) -> Option<usize> {
 
 #[test]
 fn a_lap_under_loss_is_smooth_and_both_see_the_same_order() {
-    let mut d = Duel::new(43115, false, VehicleId::F1);
+    let _alone = alone();
+    let mut d = Duel::new(free_port(), false, VehicleId::F1);
     d.race();
     for w in &mut d.worlds {
         assert!(w.fsd_cmd(1));
@@ -650,7 +727,8 @@ fn a_lap_under_loss_is_smooth_and_both_see_the_same_order() {
 
 #[test]
 fn warm_up_rope_steal_pit_and_quitting() {
-    let mut d = Duel::new(43116, true, VehicleId::Hook);
+    let _alone = alone();
+    let mut d = Duel::new(free_port(), true, VehicleId::Hook);
     d.run(120);
     assert!(d.worlds.iter().all(|w| w.phase == Phase::Warmup));
     d.worlds[1].skip_warmup();
@@ -734,7 +812,8 @@ fn warm_up_rope_steal_pit_and_quitting() {
 
 #[test]
 fn hostile_snapshots_do_not_crash_the_host() {
-    let mut d = Duel::new(43117, false, VehicleId::F1);
+    let _alone = alone();
+    let mut d = Duel::new(free_port(), false, VehicleId::F1);
     d.race();
     let good = d.worlds[1].snap();
     let mut x = 0x9e37_79b9_u32;

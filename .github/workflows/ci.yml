@@ -26,4 +26,10 @@ jobs:
         run: sh scripts/setup-engine.sh
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
       - run: cargo build --workspace
-      - run: cargo test --workspace
+      # Failures also become annotations, which are readable without a login.
+      - shell: bash
+        run: |
+          cargo test --workspace --no-fail-fast 2>&1 | tee test.log && exit 0
+          grep -E -A3 "^test .* FAILED$|panicked at|^error" test.log | head -40 |
+            while IFS= read -r line; do echo "::error::$line"; done
+          exit 1

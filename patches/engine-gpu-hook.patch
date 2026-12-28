@@ -15,10 +15,10 @@ index d538111..4b8eda8 100644
  cc = "1"
 diff --git a/crates/engine/src/gpu.rs b/crates/engine/src/gpu.rs
 new file mode 100644
-index 0000000..5dc0ebd
+index 0000000..d47c3fa
 --- /dev/null
 +++ b/crates/engine/src/gpu.rs
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,57 @@
 +//! Optional game-supplied wgpu renderer (Windows and macOS hosts).
 +//! The host owns the device, window and frame target. The renderer draws into
 +//! the target before the overlay is composited, so captures include its output.
@@ -50,6 +50,14 @@ index 0000000..5dc0ebd
 +    }
 +    /// A new device was created. Drop resources that belong to an older one.
 +    fn device_created(&mut self) {}
++    /// Windows only: with the automatic backend, try Vulkan before Direct3D 12.
++    fn prefer_vulkan(&self) -> bool {
++        false
++    }
++    /// Frames the host may queue ahead of the display.
++    fn frame_latency(&self) -> u32 {
++        2
++    }
 +    fn render(&mut self, frame: GpuFrame<'_>) -> Result<(), String>;
 +}
 +
@@ -366,7 +374,7 @@ index 56a614c..6973096 100644
              UiInput::Activate => return self.focus,
              UiInput::Cancel => {
 diff --git a/crates/engine/src/windows_gpu.rs b/crates/engine/src/windows_gpu.rs
-index c7e5e7b..2a47a67 100644
+index c7e5e7b..eb94ce7 100644
 --- a/crates/engine/src/windows_gpu.rs
 +++ b/crates/engine/src/windows_gpu.rs
 @@ -1,10 +1,20 @@
@@ -450,13 +458,13 @@ index c7e5e7b..2a47a67 100644
      pub(crate) unsafe fn new(hwnd: *mut c_void, backend: Backend) -> Result<Self, String> {
          reset_backend();
          let hwnd = NonZeroIsize::new(hwnd as isize).ok_or("invalid window handle")?;
-@@ -142,12 +160,33 @@ impl WindowsGpu {
+@@ -142,69 +160,134 @@ impl WindowsGpu {
          if window.hinstance.is_none() {
              return Err("could not obtain the Windows instance handle".into());
          }
 +        unsafe { Self::open_backend(Some(window), backend) }
 +    }
- 
++
 +    /// The layer must outlive this renderer and be used from this thread.
 +    #[cfg(target_os = "macos")]
 +    pub(crate) unsafe fn new(layer: *mut c_void, backend: Backend) -> Result<Self, String> {
@@ -468,7 +476,7 @@ index c7e5e7b..2a47a67 100644
 +        // SAFETY: no surface is created.
 +        unsafe { Self::open_backend(None, backend) }
 +    }
-+
+ 
 +    unsafe fn open_backend(
 +        window: Option<SurfaceHandle>,
 +        backend: Backend,
@@ -480,14 +488,32 @@ index c7e5e7b..2a47a67 100644
 +            #[cfg(windows)]
              Backend::Direct3d12 => unsafe { Self::open(window, wgpu::Backends::DX12) }
                  .map_err(|error| format!("Direct3D 12: {error}")),
+-            Backend::Auto => match unsafe { Self::open(window, wgpu::Backends::DX12) } {
+-                Ok(gpu) => Ok(gpu),
+-                Err(dx12_error) => {
+-                    unsafe { Self::open(window, wgpu::Backends::VULKAN) }.map_err(|vulkan_error| {
+-                        format!("Direct3D 12: {dx12_error}; Vulkan: {vulkan_error}")
+-                    })
 +            #[cfg(windows)]
-             Backend::Auto => match unsafe { Self::open(window, wgpu::Backends::DX12) } {
-                 Ok(gpu) => Ok(gpu),
-                 Err(dx12_error) => {
-@@ -156,55 +195,86 @@ impl WindowsGpu {
-                     })
++            Backend::Auto => {
++                let mut order = [
++                    (wgpu::Backends::DX12, "Direct3D 12"),
++                    (wgpu::Backends::VULKAN, "Vulkan"),
++                ];
++                if crate::gpu::current().is_some_and(|hook| hook.borrow().prefer_vulkan()) {
++                    order.reverse();
                  }
-             },
+-            },
++                let [(first, first_name), (second, second_name)] = order;
++                match unsafe { Self::open(window, first) } {
++                    Ok(gpu) => Ok(gpu),
++                    Err(first_error) => {
++                        unsafe { Self::open(window, second) }.map_err(|second_error| {
++                            format!("{first_name}: {first_error}; {second_name}: {second_error}")
++                        })
++                    }
++                }
++            }
 +            #[cfg(target_os = "macos")]
 +            Backend::Auto => unsafe { Self::open(window, wgpu::Backends::METAL) }
 +                .map_err(|error| format!("Metal: {error}")),
@@ -566,6 +592,9 @@ index c7e5e7b..2a47a67 100644
 +            config.present_mode = wgpu::PresentMode::Fifo;
 +        }
 +        let hook = crate::gpu::current();
++        if let Some(hook) = &hook {
++            config.desired_maximum_frame_latency = hook.borrow().frame_latency();
++        }
          let timestamp_features =
              wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
          let can_timestamp = adapter.features().contains(timestamp_features);
@@ -599,7 +628,7 @@ index c7e5e7b..2a47a67 100644
          let error = Arc::new(Mutex::new(None));
          let uncaptured = Arc::clone(&error);
          device.on_uncaptured_error(Arc::new(move |failure: wgpu::Error| {
-@@ -223,7 +293,7 @@ impl WindowsGpu {
+@@ -223,7 +306,7 @@ impl WindowsGpu {
          });
  
          let display = DisplayPipelines::new(&device, config.format);
@@ -608,7 +637,7 @@ index c7e5e7b..2a47a67 100644
          let world = WorldRenderer::new(&device, &queue, FRAME_FORMAT);
          let period_ns = f64::from(queue.get_timestamp_period());
          let timings = if can_timestamp && period_ns.is_finite() && period_ns > 0.0 {
-@@ -248,6 +318,8 @@ impl WindowsGpu {
+@@ -248,6 +331,8 @@ impl WindowsGpu {
              surface,
              instance,
              window,
@@ -617,7 +646,7 @@ index c7e5e7b..2a47a67 100644
              device,
              queue,
              config,
-@@ -255,7 +327,7 @@ impl WindowsGpu {
+@@ -255,7 +340,7 @@ impl WindowsGpu {
              display,
              target: None,
              overlay: None,
@@ -626,7 +655,7 @@ index c7e5e7b..2a47a67 100644
              world,
              timings,
              error,
-@@ -266,7 +338,7 @@ impl WindowsGpu {
+@@ -266,7 +351,7 @@ impl WindowsGpu {
          &mut self,
          overlay: Option<(&[u8], u32, u32)>,
          clear_rgb: [f32; 3],
@@ -635,7 +664,7 @@ index c7e5e7b..2a47a67 100644
          extent: FrameExtent,
          frame_index: u64,
      ) -> Result<(), String> {
-@@ -287,39 +359,7 @@ impl WindowsGpu {
+@@ -287,39 +372,7 @@ impl WindowsGpu {
                  "frame or window dimensions exceed the graphics device limit of {max_size}"
              ));
          }
@@ -676,7 +705,7 @@ index c7e5e7b..2a47a67 100644
  
          let target = color_image(
              &mut self.target,
-@@ -336,7 +376,7 @@ impl WindowsGpu {
+@@ -336,7 +389,7 @@ impl WindowsGpu {
              .as_mut()
              .and_then(|timings| timings.begin(&mut encoder));
  
@@ -685,7 +714,7 @@ index c7e5e7b..2a47a67 100644
          let has_world = if let Some(world) = scene {
              self.world.draw(
                  &self.device,
-@@ -350,9 +390,32 @@ impl WindowsGpu {
+@@ -350,9 +403,32 @@ impl WindowsGpu {
          } else {
              false
          };
@@ -719,7 +748,7 @@ index c7e5e7b..2a47a67 100644
          if let Some((rgba, overlay_width, overlay_height)) = overlay {
              if overlay_width == 0
                  || overlay_height == 0
-@@ -423,9 +486,60 @@ impl WindowsGpu {
+@@ -423,9 +499,60 @@ impl WindowsGpu {
          if let Some(frame) = surface_frame {
              self.queue.present(frame);
          }
@@ -780,7 +809,7 @@ index c7e5e7b..2a47a67 100644
      pub(crate) fn capture_rgba(&self) -> Result<Vec<u8>, String> {
          self.check_error()?;
          let target = self
-@@ -729,6 +843,20 @@ fn color_image<'a>(
+@@ -729,6 +856,20 @@ fn color_image<'a>(
      image.as_ref().unwrap()
  }
  

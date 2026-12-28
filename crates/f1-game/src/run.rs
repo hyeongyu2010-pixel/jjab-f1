@@ -146,7 +146,7 @@ fn report(app: &App) -> String {
     format!(
         "{{\"adapter\":{:?},\"quality\":\"{}\",\"size\":{:?},\"internal\":{:?},\"msaa\":{},\
          \"draws\":{},\"triangles\":{},\"ms\":{{\"interval\":{},\"sim\":{},\"build\":{},\
-         \"encode\":{},\"gpu\":{}}}}}",
+         \"encode\":{},\"gpu\":{}}},\"passes\":{{{}}}}}",
         info.adapter,
         renderer.quality().name,
         info.size,
@@ -159,5 +159,10 @@ fn report(app: &App) -> String {
         row(&app.timings.build),
         row(&info.encode),
         row(&info.gpu),
+        info.passes
+            .iter()
+            .map(|(name, t)| format!("\"{name}\":{}", row(t)))
+            .collect::<Vec<_>>()
+            .join(","),
     )
 }
