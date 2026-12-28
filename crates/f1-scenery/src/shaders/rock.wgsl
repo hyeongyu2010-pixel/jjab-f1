@@ -22,7 +22,8 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let lay = smoothstep(0.0, 0.28, l);
     let ck = abs(textureSample(t0, s0, vec2f(side * 0.045, p.y * 0.013)).r - 0.5);
     let crk = smoothstep(0.0, 0.028, ck);
-    var c = (*s).base.rgb * (0.66 + 0.55 * n1.r + 0.34 * (n2.a - 0.5) + 0.30 * (n4.g - 0.5) * nr)
+    // Slot 0 is the noise, so the standard map multiply in base is discarded.
+    var c = m.color.rgb * i.color.rgb * (0.66 + 0.55 * n1.r + 0.34 * (n2.a - 0.5) + 0.30 * (n4.g - 0.5) * nr)
         * mix(0.62, 1.05, lay) * mix(0.55, 1.0, crk) * (0.8 + 0.4 * hash1(floor(st)));
     let gy = dot(c, vec3f(0.33));
     c = mix(vec3f(gy), c, 0.86);
@@ -34,6 +35,6 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         bump = vec3f(t.x, 0.0, t.y);
     }
     bump.y -= (1.0 - lay) * 0.5;
-    (*s).base = vec4f(c, (*s).base.a);
+    (*s).base = vec4f(c, 1.0);
     (*s).normal = normalize((*s).normal + bump);
 }

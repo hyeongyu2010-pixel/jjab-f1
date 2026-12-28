@@ -11,10 +11,11 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let hx = textureSample(t0, s0, q + vec2f(0.004, 0.0)).r;
     let hz = textureSample(t0, s0, q + vec2f(0.0, 0.004)).r;
     let up = normalize(i.local_normal).y;
-    var c = (*s).base.rgb * (0.62 + 0.5 * a.r + 0.36 * (b.a - 0.5) + 0.5 * (r.a - 0.5) * (1.0 - up));
+    // Slot 0 is the noise, so the standard map multiply in base is discarded.
+    var c = m.color.rgb * i.color.rgb * (0.62 + 0.5 * a.r + 0.36 * (b.a - 0.5) + 0.5 * (r.a - 0.5) * (1.0 - up));
     let snow = smoothstep(-60.0, 140.0, p.y - m.user[0].x + (a.a - 0.5) * 420.0 + (b.r - 0.5) * 160.0)
         * smoothstep(0.52, 0.74, up + (b.a - 0.5) * 0.22);
     c = mix(c, vec3f(0.74, 0.77, 0.82), snow);
-    (*s).base = vec4f(c, (*s).base.a);
+    (*s).base = vec4f(c, 1.0);
     (*s).normal = normalize(normalize(i.normal) - vec3f(hx - h0, 0.0, hz - h0) * 3.0);
 }
