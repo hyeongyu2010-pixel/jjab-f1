@@ -655,11 +655,8 @@ impl Duel {
 /// The host draws 60 frames a second and the guest 60 or 30, then stalling once
 /// for half a second. How far off the guest sees the host, and how far apart the
 /// race clocks end.
-///
-/// A player with long frames sees the others up to one frame behind, as in the
-/// original (a state newer than the last frame is not predicted backwards), so
-/// the bound is a frame of travel at top speed and it must not grow.
-fn frame_rates(slow: bool) -> (f64, f64) {
+fn frame_rates(slow: bool) -> (f64, f64, f64) {
+    let (mut last, mut jerk) = (None, 0.0_f64);
     let mut d = Duel::new(free_port(), false, VehicleId::F1);
     d.race();
     for w in &mut d.worlds {
@@ -695,24 +692,30 @@ fn frame_rates(slow: bool) -> (f64, f64) {
             error += e;
             samples += 1;
             worst = worst.max(e);
+            // How much the error changes between frames is what shows as jitter.
+            let off = [a[0] - b[0], a[2] - b[2]];
+            if let Some([x, z]) = last.replace(off) {
+                jerk = jerk.max((off[0] - x).hypot(off[1] - z));
+            }
         }
     }
     let (host, guest) = (&d.worlds[0], &d.worlds[1]);
     let mean = error / f64::from(samples);
     let clocks = (host.race_t - guest.race_t).abs();
     println!(
-        "frames: slow {slow} mean {mean:.2} m, worst {worst:.2} m, clocks {clocks:.3} s apart"
+        "frames: slow {slow} mean {mean:.2} m, worst {worst:.2} m, jerk {jerk:.2} m, clocks {clocks:.3} s apart"
     );
-    (mean, clocks)
+    (mean, jerk, clocks)
 }
 
 #[test]
 fn different_frame_rates_keep_to_one_clock() {
     let _alone = alone();
     for slow in [false, true] {
-        let (mean, clocks) = frame_rates(slow);
+        let (mean, jerk, clocks) = frame_rates(slow);
+        assert!(jerk < 1.0, "remote car jitters: {jerk}");
         assert!(clocks < 0.1, "race clocks {clocks}");
-        assert!(mean < 4.0, "remote car drifts: {mean}");
+        assert!(mean < 0.5, "remote car drifts: {mean}");
     }
 }
 

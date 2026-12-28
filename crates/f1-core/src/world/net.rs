@@ -10,7 +10,8 @@ use crate::physics::{Dent, DentKind};
 use crate::rope::RopeState;
 use crate::snapshot::{
     claim_rule, pack_cars, predict, unpack_cars, CarState, Claim, DentRec, NetCar, NetFrame,
-    NetPose, NetSetup, NetState, PedRec, RemotePed, RopeRec, Snapshot, MAX_CARS, MAX_PEERS,
+    NetPose, NetSetup, NetState, PedRec, Predicted, RemotePed, RopeRec, Snapshot, MAX_CARS,
+    MAX_PEERS,
 };
 use crate::tow::tow_car_setup;
 
@@ -964,7 +965,7 @@ impl World {
             self.cars[i].p = o.p;
             self.cars[i].q = o.q;
         } else {
-            let o = predict(&pose, nt);
+            let o = predict_at(&pose, nt);
             let p = self.cars[i].p;
             let e = [p[0] - o.p[0], p[1] - o.p[1], p[2] - o.p[2]];
             let far = len3(e) > 7.0;
@@ -993,7 +994,7 @@ impl World {
             return;
         };
         let st = nt - pose.t;
-        let o = predict(&pose, nt);
+        let o = predict_at(&pose, nt);
         let f = crate::jsmath::exp(-h / 0.11);
         let g = 1.0 - crate::jsmath::exp(-h / 0.06);
         for k in 0..3 {
@@ -1736,4 +1737,16 @@ impl World {
         }
         self.emit(EventKind::Unview { car: id });
     }
+}
+
+/// [`predict`], also a little way back. The original never goes back, as its
+/// states were always older than the frame they arrived in; on a LAN one can be
+/// newer, and the car would then stand still for that frame.
+fn predict_at(pose: &NetPose, now: f64) -> Predicted {
+    let mut o = predict(pose, now);
+    let early = clamp(pose.t - now, 0.0, 0.25);
+    for (p, v) in o.p.iter_mut().zip(pose.v) {
+        *p -= v * early;
+    }
+    o
 }

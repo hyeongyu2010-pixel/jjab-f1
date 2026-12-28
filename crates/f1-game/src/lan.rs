@@ -38,6 +38,11 @@ pub struct Script {
     pub warmup: bool,
     /// Where to write what this instance saw.
     pub log: Option<String>,
+    /// Seconds before the first try to join, to arrive late.
+    pub delay: u64,
+    /// `SECONDS:ACTION` after the car is let go (or the warm-up lap begins),
+    /// in order: `park`, `rope`, `unrope`, `out`, `steal`, `pit` or `quit`.
+    pub acts: Vec<(f64, String)>,
 }
 
 impl Script {
@@ -79,6 +84,12 @@ impl Script {
                 "--lan-players" => script.players = number()? as usize,
                 "--lan-laps" => script.laps = number()?,
                 "--lan-log" => script.log = Some(v.clone()),
+                "--lan-delay" => script.delay = number()?.into(),
+                "--lan-do" => {
+                    let (at, what) = v.split_once(':').ok_or("--lan-do is SECONDS:ACTION")?;
+                    let at = at.parse().map_err(|_| format!("bad time {at}"))?;
+                    script.acts.push((at, what.to_string()));
+                }
                 _ => return Err(format!("unknown argument {a}")),
             }
         }
@@ -144,6 +155,8 @@ pub(super) struct Link {
     sent: f64,
     /// Real time the world has been advanced to (s).
     simulated: f64,
+    /// Steps of this race so far.
+    steps: u32,
     reported: bool,
     lines: Vec<Line>,
     /// Who was in the room last frame.
@@ -157,6 +170,11 @@ pub(super) struct Link {
     tried: Option<Instant>,
     log: String,
     results: String,
+    /// Time the script has been in the warm-up lap or the race (s), how many
+    /// of its actions are done, and whether it has taken the autopilot off.
+    played: f64,
+    done: usize,
+    manual: bool,
 }
 
 /// What others see of this player.
@@ -194,6 +212,7 @@ impl Link {
             pending: None,
             sent: 0.,
             simulated: 0.,
+            steps: 0,
             reported: false,
             lines: Vec::new(),
             names: Vec::new(),
@@ -204,6 +223,9 @@ impl Link {
             tried: None,
             log: String::new(),
             results: String::new(),
+            played: 0.,
+            done: 0,
+            manual: false,
         }
     }
 
@@ -247,11 +269,18 @@ impl Link {
                     world.skip_warmup();
                 }
             }
-            if world.phase == Phase::Race && !world.players[0].fsd_started(world) {
+            if world.phase == Phase::Race && !self.manual && !world.players[0].fsd_started(world) {
                 world.fsd_cmd(1);
             }
+            self.act(world, dt);
         }
         let mut net = self.net.borrow_mut();
+        // Ready for the start only once a frame has been drawn: the first one
+        // can take seconds, building the pipelines and the sky.
+        self.steps = self.steps.saturating_add(1);
+        if self.steps == 3 {
+            net.loaded();
+        }
         net.advance(world, dt);
         if net.me() == Some(HOST) {
             if world.net_warmup_done() || world.phase == Phase::Grid {
@@ -270,6 +299,44 @@ impl Link {
         if self.script.as_ref().is_some_and(|s| s.log.is_some()) {
             record(&mut self.log, now, world);
         }
+    }
+
+    /// The script's next action, when its time has come.
+    fn act(&mut self, world: &mut World, dt: f64) {
+        if !matches!(world.phase, Phase::Warmup | Phase::Race) {
+            return;
+        }
+        self.played += dt;
+        let Some(script) = &self.script else { return };
+        let Some((at, what)) = script.acts.get(self.done) else {
+            return;
+        };
+        if self.played < *at {
+            return;
+        }
+        let what = what.clone();
+        self.done += 1;
+        let ok = match what.as_str() {
+            "quit" => {
+                if let Some(s) = &mut self.script {
+                    // Stay out.
+                    s.delay = u64::MAX;
+                }
+                self.net.borrow_mut().leave();
+                true
+            }
+            "steal" => steal(world),
+            _ => {
+                self.manual = true;
+                world.fsd_cmd(0);
+                stage(world, &what)
+            }
+        };
+        if what == "steal" {
+            self.manual = false;
+        }
+        let now = self.net.borrow().shared_now();
+        let _ = writeln!(self.log, "a {now:.0} {what} {ok}");
     }
 
     /// Write the scripted run's log and leave the room.
@@ -301,6 +368,70 @@ impl Driving for f1_core::world::Player {
             .and_then(|id| world.car(id))
             .is_none_or(|c| c.fsd != 0)
     }
+}
+
+/// The car the first player drives.
+fn mine(w: &World) -> Option<usize> {
+    w.players[0].car.and_then(|id| w.index_of(id))
+}
+
+/// Another person's car.
+fn theirs(w: &World) -> Option<usize> {
+    (0..w.cars.len()).find(|&i| w.cars[i].far && w.cars[i].driver == DriverKind::Human)
+}
+
+/// Set my car or rope up for a scripted case.
+fn stage(w: &mut World, what: &str) -> bool {
+    let track = w.track.clone();
+    let Some(i) = mine(w) else { return false };
+    if what != "unrope" {
+        // Placing a car keeps its speed.
+        w.cars[i].v = [0.; 3];
+        w.cars[i].w = [0.; 3];
+    }
+    match what {
+        // Stand on the straight, to be towed.
+        "park" => w.cars[i].place(&*track, 300., 0., 0.),
+        // Stand just behind the other person and throw the rope.
+        "rope" => {
+            let Some(o) = theirs(w) else { return false };
+            let at = w.cars[o].loc.i as f64 - 9. / track.ds;
+            w.cars[i].place(&*track, at, 0., 0.);
+            w.skill();
+        }
+        "unrope" => w.skill(),
+        "out" => return w.exit(false),
+        // Stand in the pit lane on worn tyres.
+        "pit" => {
+            let k = track.idx(((track.pit.a + track.pit.b) / 2. / track.ds) as i64);
+            let wide = if track.pit.side > 0. {
+                track.wl[k]
+            } else {
+                track.wr[k]
+            };
+            let lane = track.pit.side * (f64::from(wide) + track.pit.off1 - 2.);
+            w.cars[i].place(&*track, k as f64, lane, 0.);
+            for wheel in &mut w.cars[i].wh {
+                wheel.wear = 0.6;
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Get out, walk up to the other person's car and take it.
+fn steal(w: &mut World) -> bool {
+    if w.players[0].car.is_some() && !w.exit(false) {
+        return false;
+    }
+    let Some(o) = theirs(w) else { return false };
+    let (p, id) = (w.cars[o].p, w.cars[o].id);
+    let Some(ped) = w.players[0].ped.as_mut() else {
+        return false;
+    };
+    ped.ped.p = [p[0] + 1.5, p[1], p[2]];
+    w.enter(Some(id))
 }
 
 /// Every car driven by a person has finished.
@@ -335,10 +466,11 @@ fn results(w: &World) -> Vec<ResultRow> {
     rows
 }
 
-/// One line per person's car: `p time number mine x z`.
+/// What is drawn this frame, a line per car:
+/// `p nt number mine x z vx vz error age ghost person`, times in seconds.
 fn record(log: &mut String, now: f64, w: &World) {
     let Some(net) = &w.net else { return };
-    if w.phase != Phase::Race || log.len() > 8 << 20 {
+    if log.len() > 64 << 20 {
         return;
     }
     // The finishing order this world has, whenever it changes.
@@ -355,13 +487,40 @@ fn record(log: &mut String, now: f64, w: &World) {
     if order.len() > 3 && !log.contains(&order) {
         log.push_str(&order);
     }
+    // Now and then: ropes, how many cars, my car's number and worst wear.
+    if (net.nt * 60.) as u64 % 60 == 0 {
+        let car = mine(w).map(|i| &w.cars[i]);
+        let _ = writeln!(
+            log,
+            "w {:.1} ropes {} cars {} mine {} wear {:.2} {:?} weather {}",
+            net.nt,
+            w.ropes.len(),
+            w.cars.len(),
+            car.and_then(|c| net.cars.get(&c.id))
+                .map_or(-1, |n| i32::from(n.nid)),
+            car.map_or(0., |c| c.wh.iter().fold(0_f64, |a, w| a.max(w.wear))),
+            w.phase,
+            w.weather().map_or("clear", |x| x.kind.key()),
+        );
+    }
     for c in &w.cars {
-        if let Some(n) = net.cars.get(&c.id).filter(|n| n.human) {
-            let mine = u8::from(w.players[0].car == Some(c.id));
+        if let Some(n) = net.cars.get(&c.id) {
+            let mine = u8::from(!c.far);
+            let (pt, px, pz, wy) =
+                n.ns.map_or((0., 0., 0., 0.), |p| (p.t, p.p[0], p.p[2], p.w[1]));
+            let id = c.id;
             let _ = writeln!(
                 log,
-                "p {now:.0} {} {mine} {:.2} {:.2}",
-                n.nid, c.p[0], c.p[2]
+                "p {:.4} {} {mine} {:.2} {:.2} {:.2} {:.2} {:.2} {pt:.4} {} {} {now:.0} {px:.2} {pz:.2} {wy:.2} {id}",
+                net.nt,
+                n.nid,
+                c.p[0],
+                c.p[2],
+                c.v[0],
+                c.v[2],
+                n.er[0].hypot(n.er[2]),
+                u8::from(c.ghost),
+                u8::from(n.human),
             );
         }
     }
@@ -525,10 +684,11 @@ impl App {
                 }
                 // The host may not be up yet.
                 Some(address)
-                    if self
-                        .lan
-                        .tried
-                        .is_none_or(|t| t.elapsed() > Duration::from_secs(8)) =>
+                    if self.lan.clock.elapsed().as_secs() >= script.delay
+                        && self
+                            .lan
+                            .tried
+                            .is_none_or(|t| t.elapsed() > Duration::from_secs(8)) =>
                 {
                     net.connect("guest", address);
                     self.lan.tried = Some(Instant::now());
@@ -540,14 +700,17 @@ impl App {
                 cfg.ai = self.ui.settings.n_ai;
                 cfg.l = script.laps;
                 cfg.warmup = script.warmup;
+                cfg.weather = self.ui.settings.weather.clone();
                 cfg.kl = "same".into();
                 if cfg != l.cfg || l.track != self.ui.settings.track {
                     net.set_config(&self.ui.settings.track, &cfg);
                 } else if !l.racing
+                    && !self.lan.log.contains("\nstarted")
                     && l.members.len() == script.players
                     && l.members.iter().all(|m| m.ready)
                 {
                     net.start();
+                    self.lan.log.push_str("started\n");
                 }
             }
             Some(l) => {
@@ -599,7 +762,7 @@ impl App {
         self.lan.simulated = self.lan.clock.elapsed().as_secs_f64();
         self.lan.reported = false;
         self.lan.warmed = 0.;
-        self.lan.net.borrow_mut().loaded();
+        self.lan.steps = 0;
     }
 
     pub(super) fn online_race(&self) -> bool {
