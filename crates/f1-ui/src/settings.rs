@@ -62,6 +62,13 @@ pub struct NetCfg {
     pub warmup: bool,
     #[serde(default = "yes")]
     pub tyre_sim: bool,
+    /// A `WeatherKind` key, for the off-road tracks.
+    #[serde(default = "clear")]
+    pub weather: String,
+}
+
+fn clear() -> String {
+    "clear".into()
 }
 
 fn yes() -> bool {
@@ -305,6 +312,7 @@ impl Default for Settings {
                 tun: true,
                 warmup: false,
                 tyre_sim: true,
+                weather: clear(),
             },
             n_ai: 19,
             skill: 0.97,

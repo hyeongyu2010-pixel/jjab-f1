@@ -6,13 +6,14 @@ use f1_core::circuits::circuit;
 use f1_core::people::Face;
 use f1_core::snapshot::{unpack_cars, NetConfig, NetProfile, RopeRec, Snapshot, CAR_BYTES};
 use f1_core::vehicles::{SpecPatch, TyreId, VehicleId};
+use f1_core::weather::WeatherKind;
 use f1_core::world::{GameMode, Klass, Pilot};
 use serde::{Deserialize, Serialize};
 
 pub use engine::net::MAX_PAYLOAD;
 
 /// Version of this protocol. Other versions neither see nor reach each other.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 /// Players in a room.
 pub const MAX_PLAYERS: usize = 8;
 /// Cars in one snapshot (`MAX_CARS`).
@@ -221,6 +222,8 @@ pub struct RoomCfg {
     pub tun: bool,
     pub tyre_sim: bool,
     pub warmup: bool,
+    /// A `WeatherKind` key; only the off-road tracks have weather.
+    pub weather: String,
 }
 
 impl Default for RoomCfg {
@@ -237,6 +240,7 @@ impl Default for RoomCfg {
             tun: false,
             tyre_sim: true,
             warmup: false,
+            weather: "clear".into(),
         }
     }
 }
@@ -265,6 +269,11 @@ impl RoomCfg {
             tun: self.tun,
             tyre_sim: self.tyre_sim,
             warmup: self.warmup && !self.free,
+            weather: match WeatherKind::from_key(&self.weather) {
+                Some(w) if matches!(self.track.as_str(), "canyon" | "forest") => w.key(),
+                _ => "clear",
+            }
+            .into(),
         }
     }
 
@@ -291,7 +300,7 @@ impl RoomCfg {
             tun: self.tun,
             tyre_sim: self.tyre_sim,
             warmup: self.warmup,
-            weather: Default::default(),
+            weather: WeatherKind::from_key(&self.weather).unwrap_or_default(),
         }
     }
 }

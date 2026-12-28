@@ -1190,6 +1190,7 @@ impl LanBackend for Net {
                 kl: cfg.klass.clone(),
                 gr: cfg.grip.clone(),
                 god: cfg.god,
+                weather: cfg.weather.clone(),
                 tun: cfg.tun,
                 warmup: cfg.warmup,
                 tyre_sim: cfg.tyre_sim,
@@ -1323,6 +1324,7 @@ impl LanBackend for Net {
             tun: c.tun,
             tyre_sim: c.tyre_sim,
             warmup: c.warmup,
+            weather: c.weather.clone(),
         };
         // `clean` turns the warm-up off for free driving; keep the choice.
         let warmup = cfg.warmup;

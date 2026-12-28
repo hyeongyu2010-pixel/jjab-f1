@@ -716,6 +716,30 @@ fn different_frame_rates_keep_to_one_clock() {
     }
 }
 
+#[test]
+fn the_hosts_weather_reaches_the_guest_on_off_road_tracks_only() {
+    let _alone = alone();
+    let port = free_port();
+    let mut rig = Rig::new(vec![net("host", port), net("guest", port)]);
+    rig.nets[0].host("host", "weather");
+    let address = rig.address();
+    rig.nets[1].connect("guest", &address);
+    rig.until("joined", |r| r.members(0) == 2 && r.members(1) == 2);
+    let mut cfg = rig.nets[0].lobby().unwrap().cfg;
+    assert_eq!(cfg.weather, "clear");
+    cfg.weather = "snow".into();
+    rig.nets[0].set_config("monza", &cfg);
+    assert_eq!(rig.nets[0].lobby().unwrap().cfg.weather, "clear");
+    rig.nets[0].set_config("canyon", &cfg);
+    rig.until("shown to the guest", |r| {
+        r.nets[1].lobby().unwrap().cfg.weather == "snow"
+    });
+    rig.nets[0].start();
+    rig.until("started", |r| r.started(0) && r.started(1));
+    let race = rig.nets[1].frame().unwrap().race.unwrap();
+    assert_eq!(race.cfg.weather, f1_core::weather::WeatherKind::Snow);
+}
+
 /// The car of `w` that everyone calls `nid`.
 fn by_nid(w: &World, nid: u8) -> Option<usize> {
     w.index_of(*w.net.as_ref()?.by_nid.get(&nid)?)
