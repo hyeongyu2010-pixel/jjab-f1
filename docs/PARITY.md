@@ -16,7 +16,7 @@ How it was checked:
   inputs through both complete worlds (31 scenarios, including an F1 car, a
   road car, a rally car and the flying car).
 - Everything else: reading both sources. Cameras, effects and the HUD were not
-  compared frame by frame.
+  compared frame by frame. Same-moment captures of both games are still to do.
 
 ## Menu and flow
 
@@ -24,11 +24,11 @@ How it was checked:
 |---|---|---|
 | Tabs car, track, driver, race, online, and their texts | ok | |
 | Dialogs graphics, keys, sound, pause, results, cheat | ok | key dialog adds gamepad remapping |
-| Loading stages | partial | two generic texts instead of the four stage names |
+| Loading stages | ok | |
 | Menu camera: slow orbit of the car (car and race tabs) | ok | |
-| Menu camera: close-up of the driver on the driver tab | missing | |
-| Menu camera: fly-over of the circuit on the track tab | missing | |
-| Driver standing beside the car in the menu | partial | `WorldView::stage_driver` exists; the game does not call it yet |
+| Menu camera: close-up of the driver on the driver tab | ok | |
+| Menu camera: fly-over of the circuit on the track tab | ok | |
+| Driver standing beside the car in the menu | ok | |
 | Pause, resume, restart, back to menu, pause on focus loss | ok | |
 | Quit key pressed twice | ok | |
 
@@ -41,10 +41,10 @@ How it was checked:
 | Messages for events and their durations | ok | |
 | Laps, sectors, invalid laps, finish, results after 4.2 s | ok | |
 | Personal best per circuit and car | ok | |
-| Local leaderboard (many records, names, "리더보드 N위", leader on the lap panel) | missing | only the personal bests are listed; `f1_core::board` is not used |
-| Trackside leaderboard screen | partial | shows the personal bests |
+| Local leaderboard (many records, names, "리더보드 N위", leader on the lap panel) | ok | saved on this computer only |
+| Trackside leaderboard screen | ok | |
 | Pit service, tyre choice, damage, lost wheels | ok | |
-| God mode, cheat car (keys, chat, button) | partial | typing the code into the driver name does nothing |
+| God mode, cheat car (keys, chat, button, driver name) | ok | |
 | Chat commands for autopilot | ok | |
 
 ## Cameras
@@ -55,16 +55,16 @@ How it was checked:
 | Speed, boost and nitro field of view; shake; TV depth of field | ok | |
 | Look back, orbit drag, return to centre, gamepad look | ok | |
 | Walking camera and ground clamp | ok | |
-| Mouse wheel zoom on foot | missing | |
-| Mouse look on foot with the pointer locked | missing | dragging works |
-| Camera shake when the tow hook is fired | missing | |
-| Fade while towed, in split screen | partial | both halves fade; only the towed player's should |
+| Mouse wheel zoom on foot | ok | |
+| Mouse look on foot with the pointer locked | ok | not tried by hand |
+| Camera shake when the tow hook is fired | ok | |
+| Fade while towed, in split screen | ok | |
 
 ## HUD
 
 | Behaviour | State | Note |
 |---|---|---|
-| Board, lap panel, start lights, messages | ok | leader record missing, see above |
+| Board, lap panel, start lights, messages | ok | |
 | Speed, gear, rev lights, ERS and flight bar, tags, damage map | ok | |
 | Drift meter, steering bar, prompts, FPS, hide HUD | ok | |
 | Minimap and big map with autopilot target and route | ok | |
