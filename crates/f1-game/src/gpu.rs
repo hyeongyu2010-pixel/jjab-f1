@@ -1,7 +1,7 @@
 //! `f1-render` as the engine's GPU renderer, with GPU timing for `--stats`.
 use engine::gpu::{wgpu, GpuFrame, GpuRenderer};
 use f1_render::{Marks, RenderTarget, Renderer};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -15,6 +15,11 @@ use std::{
 /// What the hook and the game share besides the renderer.
 #[derive(Default)]
 pub struct FrameInfo {
+    /// Displays where vsync halves the frame rate (`Store::presentation`);
+    /// `None` until read.
+    pub halved: Option<BTreeSet<String>>,
+    /// `halved` grew and is not yet saved.
+    pub halved_unsaved: bool,
     /// Size of the engine's frame target, from the last frame.
     pub size: [u32; 2],
     /// Wall time between rendered frames, seconds.
@@ -181,6 +186,17 @@ impl GpuRenderer for Hook {
     // The display alone paces the loop; the world has its own fixed step.
     fn paced_by_vsync(&self) -> bool {
         true
+    }
+
+    fn presentation_halved(&self, key: &str) -> bool {
+        let info = self.info.borrow();
+        info.halved.as_ref().is_some_and(|h| h.contains(key))
+    }
+
+    fn presentation_was_halved(&mut self, key: &str) {
+        let mut info = self.info.borrow_mut();
+        let halved = info.halved.get_or_insert_default();
+        info.halved_unsaved |= halved.insert(key.into());
     }
 
     // A third less GPU time than Direct3D 12 on the Intel Arc it was timed on.

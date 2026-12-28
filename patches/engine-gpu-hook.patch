@@ -15,10 +15,10 @@ index d538111..4b8eda8 100644
  cc = "1"
 diff --git a/crates/engine/src/gpu.rs b/crates/engine/src/gpu.rs
 new file mode 100644
-index 0000000..f230092
+index 0000000..82b7e59
 --- /dev/null
 +++ b/crates/engine/src/gpu.rs
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,70 @@
 +//! Optional game-supplied wgpu renderer (Windows and macOS hosts).
 +//! The host owns the device, window and frame target. The renderer draws into
 +//! the target before the overlay is composited, so captures include its output.
@@ -60,6 +60,13 @@ index 0000000..f230092
 +    fn paced_by_vsync(&self) -> bool {
 +        false
 +    }
++    /// Windows only: whether an earlier run saw vsync present every second
++    /// refresh for `key` (adapter, driver and window or full screen).
++    fn presentation_halved(&self, _key: &str) -> bool {
++        false
++    }
++    /// Windows only: vsync was just seen to do that for `key`.
++    fn presentation_was_halved(&mut self, _key: &str) {}
 +    /// Frames the host may queue ahead of the display.
 +    fn frame_latency(&self) -> u32 {
 +        2
@@ -380,7 +387,7 @@ index 56a614c..6973096 100644
              UiInput::Activate => return self.focus,
              UiInput::Cancel => {
 diff --git a/crates/engine/src/windows_gpu.rs b/crates/engine/src/windows_gpu.rs
-index c7e5e7b..a37b694 100644
+index c7e5e7b..cf1655a 100644
 --- a/crates/engine/src/windows_gpu.rs
 +++ b/crates/engine/src/windows_gpu.rs
 @@ -1,10 +1,20 @@
@@ -447,7 +454,7 @@ index c7e5e7b..a37b694 100644
      device: wgpu::Device,
      queue: wgpu::Queue,
      config: wgpu::SurfaceConfiguration,
-@@ -124,15 +141,85 @@ pub(crate) struct WindowsGpu {
+@@ -124,15 +141,102 @@ pub(crate) struct WindowsGpu {
      display: DisplayPipelines,
      target: Option<ColorImage>,
      overlay: Option<ColorImage>,
@@ -514,6 +521,23 @@ index c7e5e7b..a37b694 100644
 +    fn GetDeviceCaps(context: isize, index: i32) -> i32;
 +}
 +
++/// Whether a client area of `size` pixels fills the window's display.
++#[cfg(windows)]
++fn covers_screen(window: isize, size: [u32; 2]) -> bool {
++    const HORZRES: i32 = 8;
++    const VERTRES: i32 = 10;
++    let screen = unsafe {
++        let context = GetDC(window);
++        let screen = [HORZRES, VERTRES].map(|index| GetDeviceCaps(context, index));
++        ReleaseDC(window, context);
++        screen
++    };
++    screen
++        .iter()
++        .zip(size)
++        .all(|(&screen, size)| u32::try_from(screen).is_ok_and(|screen| size >= screen))
++}
++
 +/// Seconds per refresh of the display showing `window`.
 +#[cfg(windows)]
 +fn refresh_period(window: isize) -> f64 {
@@ -534,7 +558,7 @@ index c7e5e7b..a37b694 100644
      pub(crate) unsafe fn new(hwnd: *mut c_void, backend: Backend) -> Result<Self, String> {
          reset_backend();
          let hwnd = NonZeroIsize::new(hwnd as isize).ok_or("invalid window handle")?;
-@@ -142,69 +229,145 @@ impl WindowsGpu {
+@@ -142,69 +246,145 @@ impl WindowsGpu {
          if window.hinstance.is_none() {
              return Err("could not obtain the Windows instance handle".into());
          }
@@ -715,7 +739,7 @@ index c7e5e7b..a37b694 100644
          let error = Arc::new(Mutex::new(None));
          let uncaptured = Arc::clone(&error);
          device.on_uncaptured_error(Arc::new(move |failure: wgpu::Error| {
-@@ -223,7 +386,7 @@ impl WindowsGpu {
+@@ -223,7 +403,7 @@ impl WindowsGpu {
          });
  
          let display = DisplayPipelines::new(&device, config.format);
@@ -724,7 +748,7 @@ index c7e5e7b..a37b694 100644
          let world = WorldRenderer::new(&device, &queue, FRAME_FORMAT);
          let period_ns = f64::from(queue.get_timestamp_period());
          let timings = if can_timestamp && period_ns.is_finite() && period_ns > 0.0 {
-@@ -245,9 +408,16 @@ impl WindowsGpu {
+@@ -245,9 +425,16 @@ impl WindowsGpu {
          });
  
          Ok(Self {
@@ -741,7 +765,7 @@ index c7e5e7b..a37b694 100644
              device,
              queue,
              config,
-@@ -255,7 +425,7 @@ impl WindowsGpu {
+@@ -255,7 +442,7 @@ impl WindowsGpu {
              display,
              target: None,
              overlay: None,
@@ -750,7 +774,7 @@ index c7e5e7b..a37b694 100644
              world,
              timings,
              error,
-@@ -266,11 +436,12 @@ impl WindowsGpu {
+@@ -266,11 +453,12 @@ impl WindowsGpu {
          &mut self,
          overlay: Option<(&[u8], u32, u32)>,
          clear_rgb: [f32; 3],
@@ -764,7 +788,7 @@ index c7e5e7b..a37b694 100644
          let [width, height] = extent.render;
          let [window_width, window_height] = extent.client;
          if window_width == 0 || window_height == 0 {
-@@ -287,39 +458,7 @@ impl WindowsGpu {
+@@ -287,39 +475,7 @@ impl WindowsGpu {
                  "frame or window dimensions exceed the graphics device limit of {max_size}"
              ));
          }
@@ -805,7 +829,7 @@ index c7e5e7b..a37b694 100644
  
          let target = color_image(
              &mut self.target,
-@@ -336,7 +475,7 @@ impl WindowsGpu {
+@@ -336,7 +492,7 @@ impl WindowsGpu {
              .as_mut()
              .and_then(|timings| timings.begin(&mut encoder));
  
@@ -814,7 +838,7 @@ index c7e5e7b..a37b694 100644
          let has_world = if let Some(world) = scene {
              self.world.draw(
                  &self.device,
-@@ -350,9 +489,32 @@ impl WindowsGpu {
+@@ -350,9 +506,32 @@ impl WindowsGpu {
          } else {
              false
          };
@@ -848,7 +872,7 @@ index c7e5e7b..a37b694 100644
          if let Some((rgba, overlay_width, overlay_height)) = overlay {
              if overlay_width == 0
                  || overlay_height == 0
-@@ -413,6 +575,8 @@ impl WindowsGpu {
+@@ -413,6 +592,8 @@ impl WindowsGpu {
          if let Some((timings, slot)) = self.timings.as_ref().zip(timing_slot) {
              timings.end(&mut encoder, slot);
          }
@@ -857,7 +881,7 @@ index c7e5e7b..a37b694 100644
          if self.queue.submit([encoder.finish()]).is_none() {
              self.check_error()?;
              return Err("could not submit a graphics frame".into());
-@@ -422,10 +586,133 @@ impl WindowsGpu {
+@@ -422,10 +603,173 @@ impl WindowsGpu {
          }
          if let Some(frame) = surface_frame {
              self.queue.present(frame);
@@ -889,15 +913,12 @@ index c7e5e7b..a37b694 100644
 +            return Ok(None);
 +        }
 +        let resized = [self.config.width, self.config.height] != size;
-+        // Another size may be another presentation path (borderless fullscreen
-+        // flips directly, where Immediate would tear): try Fifo again.
-+        #[cfg(windows)]
-+        if resized && self.halving.switched {
-+            self.config.present_mode = wgpu::PresentMode::Fifo;
-+            self.halving = Halving::default();
-+        }
 +        if self.needs_configure || resized {
 +            [self.config.width, self.config.height] = size;
++            #[cfg(windows)]
++            if resized {
++                self.recall_presentation();
++            }
 +            if let Some(surface) = &self.surface {
 +                surface.configure(&self.device, &self.config);
 +            }
@@ -973,9 +994,52 @@ index c7e5e7b..a37b694 100644
 +                self.config.present_mode = wgpu::PresentMode::Immediate;
 +                self.needs_configure = true;
 +                self.halving.switched = true;
++                let key = self.presentation_key();
++                if let Some(hook) = &self.hook {
++                    hook.borrow_mut().presentation_was_halved(&key);
++                }
 +            }
 +        }
 +        true
++    }
++
++    #[cfg(windows)]
++    fn presentation_key(&self) -> String {
++        let info = self.adapter.get_info();
++        let window = self.window.map_or(0, |window| window.hwnd.get());
++        let screen = if covers_screen(window, [self.config.width, self.config.height]) {
++            "full screen"
++        } else {
++            "window"
++        };
++        format!("{}|{}|{screen}", info.name, info.driver_info)
++    }
++
++    /// Borderless full screen may present by another path than a window, so
++    /// each starts from what was last seen for it, Fifo if nothing was.
++    #[cfg(windows)]
++    fn recall_presentation(&mut self) {
++        if self.config.present_mode == wgpu::PresentMode::Mailbox {
++            return;
++        }
++        let key = self.presentation_key();
++        let halved = self
++            .hook
++            .as_ref()
++            .is_some_and(|hook| hook.borrow().presentation_halved(&key));
++        let immediate = self.surface.as_ref().is_some_and(|surface| {
++            let modes = surface.get_capabilities(&self.adapter).present_modes;
++            modes.contains(&wgpu::PresentMode::Immediate)
++        });
++        self.halving = Halving {
++            switched: halved && immediate,
++            ..Halving::default()
++        };
++        self.config.present_mode = if self.halving.switched {
++            wgpu::PresentMode::Immediate
++        } else {
++            wgpu::PresentMode::Fifo
++        };
 +    }
 +
 +    #[cfg(not(windows))]
@@ -991,7 +1055,7 @@ index c7e5e7b..a37b694 100644
      pub(crate) fn capture_rgba(&self) -> Result<Vec<u8>, String> {
          self.check_error()?;
          let target = self
-@@ -569,6 +856,13 @@ impl GpuTimings {
+@@ -569,6 +913,13 @@ impl GpuTimings {
          }
      }
  
@@ -1005,7 +1069,7 @@ index c7e5e7b..a37b694 100644
      fn percentiles(&self, frames: u64) -> [u64; 2] {
          let oldest = frames.saturating_sub(TIMESTAMP_HISTORY as u64);
          let mut elapsed: Vec<_> = self
-@@ -729,6 +1023,20 @@ fn color_image<'a>(
+@@ -729,6 +1080,20 @@ fn color_image<'a>(
      image.as_ref().unwrap()
  }
  
@@ -1026,7 +1090,7 @@ index c7e5e7b..a37b694 100644
  unsafe fn create_surface(
      instance: &wgpu::Instance,
      window: Win32WindowHandle,
-@@ -817,3 +1125,21 @@ pub(crate) fn linear_color(rgb: [f32; 3]) -> wgpu::Color {
+@@ -817,3 +1182,21 @@ pub(crate) fn linear_color(rgb: [f32; 3]) -> wgpu::Color {
      });
      wgpu::Color { r, g, b, a: 1.0 }
  }

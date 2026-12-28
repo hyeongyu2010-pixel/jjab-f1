@@ -386,6 +386,22 @@ impl App {
         self.save_records();
     }
 
+    /// Read the remembered presentation once, and save what is newly learnt.
+    fn sync_presentation(&mut self) {
+        let mut info = self.info.borrow_mut();
+        let Some(store) = &mut self.store else {
+            return;
+        };
+        if info.halved.is_none() {
+            info.halved = Some(store.presentation());
+        }
+        if std::mem::take(&mut info.halved_unsaved) {
+            if let Some(Err(e)) = info.halved.as_ref().map(|h| store.save_presentation(h)) {
+                eprintln!("presentation not saved: {e}");
+            }
+        }
+    }
+
     fn open_menu(&mut self) {
         self.ui.end_race();
         self.cars.clear(&mut self.renderer.borrow_mut());
@@ -568,6 +584,7 @@ impl App {
         let css = Vec2::new(size[0] as f32 / scale, size[1] as f32 / scale);
         self.ui.devices.resize(css);
         self.load_records();
+        self.sync_presentation();
         self.walk_mouse();
         self.poll_loading();
         self.lan_frame();
