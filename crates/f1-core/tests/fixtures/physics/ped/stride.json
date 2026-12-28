@@ -1,0 +1,1 @@
+{"case":"stride","description":"strideLen(speed)","rngSeed":3311970976,"arrays":{"stride":{"file":"stride__stride.f64","dtype":"f64","shape":[200,2],"fields":["speed","len"],"const":{},"alias":{}}}}

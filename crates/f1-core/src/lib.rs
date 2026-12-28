@@ -16,3 +16,8 @@ pub mod rawgen;
 pub mod terrain;
 pub mod track;
 pub mod track_data;
+pub mod ped;
+pub mod physics;
+pub mod rope;
+pub mod tow;
+pub mod vehicles;
