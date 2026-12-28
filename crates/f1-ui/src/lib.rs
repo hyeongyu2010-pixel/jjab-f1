@@ -238,6 +238,11 @@ impl Ui {
         self.menu.dialog_open()
     }
 
+    /// The big map, the chat line or a dialog is over the race.
+    pub fn overlay_open(&self) -> bool {
+        self.bigmap.on || self.chat.is_some() || self.menu.dialog_open()
+    }
+
     /// Four D keys within 2.6 s in a menu.
     fn cheat_keys(&mut self) -> bool {
         for p in &self.devices.presses {

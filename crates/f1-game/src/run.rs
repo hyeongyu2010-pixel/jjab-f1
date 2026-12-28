@@ -28,6 +28,7 @@ pub fn play(quality: Option<String>) -> Result<(), String> {
         engine::host::Options {
             title: c"JJAB F1",
             ui: true,
+            mouse_look: true,
             ..Default::default()
         },
     )

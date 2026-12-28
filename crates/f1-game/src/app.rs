@@ -7,6 +7,7 @@
 
 mod leaderboard;
 mod menu;
+mod mouse;
 
 use crate::auto::Auto;
 use crate::camera::{MenuRig, Orbit, Rig};
@@ -112,6 +113,8 @@ pub struct App {
     last_frame: Option<Instant>,
     pointer: Option<Vec2>,
     hand: bool,
+    /// The pointer is locked for mouse look.
+    capture: bool,
     quit: bool,
     /// Where settings and records are kept; automated runs keep nothing.
     pub store: Option<Store>,
@@ -200,6 +203,7 @@ impl App {
             last_frame: None,
             pointer: None,
             hand: false,
+            capture: false,
             quit: false,
             store: None,
             save_at: None,
@@ -422,6 +426,7 @@ impl App {
                 }
             }
             self.ui.devices.ui(e);
+            self.lock_pointer();
         }
     }
 
@@ -565,6 +570,7 @@ impl App {
         let css = Vec2::new(size[0] as f32 / scale, size[1] as f32 / scale);
         self.ui.devices.resize(css);
         self.load_records();
+        self.walk_mouse();
         self.poll_loading();
         self.lan_frame();
         if matches!(self.state, State::Menu) && self.showcase.is_none() {
@@ -862,6 +868,10 @@ impl Game for App {
         } else {
             Flow::Present
         }
+    }
+
+    fn pointer_captured(&self) -> bool {
+        self.capture
     }
 
     fn physical_input(&self) -> bool {

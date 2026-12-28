@@ -204,6 +204,8 @@ pub struct Devices {
     pub pointer: Pointer,
     /// Scroll in CSS pixels, for hosts that have a wheel.
     pub wheel: f32,
+    /// Relative motion of a locked pointer this frame.
+    pub look: Vec2,
     pub last: Device,
     /// The pad last used.
     pub last_pad: u32,
@@ -284,6 +286,9 @@ impl Devices {
     /// units, which the caller passes to [`Devices::resize`] instead.
     pub fn ui(&mut self, event: UiInput) {
         // Navigate and Activate duplicate the physical keys and buttons.
+        if let UiInput::Look { x, y } = event {
+            self.look += Vec2::new(f32::from(x), f32::from(y));
+        }
         if let UiInput::Wheel { y, .. } = event {
             self.wheel += f32::from(y);
         }
@@ -343,6 +348,7 @@ impl Devices {
         self.pointer.released = false;
         self.pointer.moved = false;
         self.wheel = 0.;
+        self.look = Vec2::ZERO;
     }
 }
 
