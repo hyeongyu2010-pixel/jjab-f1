@@ -1,0 +1,66 @@
+//! Surface hooks in the form `f1_render::Renderer::add_shader` takes:
+//! `vertex_hook` and/or `surface_hook` over its `VertexData`, `InstanceData`,
+//! `VsOut` and `Surface` types. Inputs are documented at the top of each file.
+//!
+//! The GLSL they come from injects into three.js shaders (MIT, see
+//! `LICENSE-three`).
+
+use crate::types::Shader;
+
+/// `None` for the standard material.
+pub fn source(shader: Shader) -> Option<&'static str> {
+    Some(match shader {
+        Shader::Road => include_str!("shaders/road.wgsl"),
+        Shader::Terrain => include_str!("shaders/terrain.wgsl"),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The part of `f1-render`'s `globals.wgsl` / `mesh.wgsl` hooks can see.
+    const PRELUDE: &str = include_str!("../tests/prelude.wgsl");
+
+    pub(crate) fn check(shader: Shader, hooks: &str) {
+        let mut src = [PRELUDE, hooks].concat();
+        if !hooks.contains("fn vertex_hook") {
+            src.push_str("fn vertex_hook(v: ptr<function, VertexData>, inst: InstanceData) {}\n");
+        }
+        if !hooks.contains("fn surface_hook") {
+            src.push_str("fn surface_hook(s: ptr<function, Surface>, i: VsOut) {}\n");
+        }
+        let module = naga::front::wgsl::parse_str(&src)
+            .unwrap_or_else(|e| panic!("{shader:?}: {}", e.emit_to_string(&src)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{shader:?}: {}", e.emit_to_string(&src)));
+    }
+
+    #[test]
+    fn hooks_are_valid_wgsl() {
+        let all = [
+            Shader::Road,
+            Shader::Terrain,
+            Shader::Ad,
+            Shader::Crowd,
+            Shader::Leaf,
+            Shader::Mountains,
+            Shader::Water,
+            Shader::Grass,
+            Shader::Rock,
+            Shader::Cactus,
+            Shader::RacingLine,
+            Shader::Beacon,
+        ];
+        for s in all {
+            if let Some(src) = source(s) {
+                check(s, src);
+            }
+        }
+    }
+}

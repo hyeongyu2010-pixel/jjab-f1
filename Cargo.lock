@@ -315,7 +315,6 @@ dependencies = [
 name = "f1-gen"
 version = "0.1.0"
 dependencies = [
- "f1-core",
  "glam",
  "naga",
  "serde_json",
@@ -337,6 +336,17 @@ dependencies = [
  "lyon_tessellation",
  "naga",
  "wgpu",
+]
+
+[[package]]
+name = "f1-scenery"
+version = "0.1.0"
+dependencies = [
+ "f1-core",
+ "f1-gen",
+ "glam",
+ "naga",
+ "serde_json",
 ]
 
 [[package]]
