@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/f1-core", "crates/f1-gen", "crates/f1-net", "crates/f1-game"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 엔진은 라이선스가 명시되어 있지 않아 소스를 복사하지 않고 커밋을 고정해 가져온다.
+engine = { git = "https://github.com/oeinoeingames/Engine", rev = "8f37858e966d8d64818e8bed6ce0f2e5a2f2b967", default-features = false }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"

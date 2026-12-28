@@ -1,0 +1,10 @@
+/target/
+/dist/
+/vendor/engine/
+/captures/
+*.log
+.env
+.env.*
+/.claude/
+.zig-cache/
+zig-out/
