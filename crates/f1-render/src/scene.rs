@@ -178,6 +178,8 @@ pub(crate) struct Placed {
 
 pub(crate) struct InstanceSet {
     pub lods: Vec<Lod>,
+    /// See `Renderer::set_instance_detail`.
+    pub coarser: Vec<(MeshId, f32)>,
     pub instances: Vec<Placed>,
     pub cast_shadow: bool,
 }

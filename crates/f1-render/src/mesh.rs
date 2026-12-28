@@ -82,6 +82,105 @@ impl MeshData {
         Bounds { center, radius }
     }
 
+    /// Share identical vertices and drop unused ones. Triangles keep their
+    /// order; the vertex shader runs once for what was several copies.
+    pub fn weld(&mut self) {
+        let mut seen = std::collections::HashMap::with_capacity(self.vertices.len());
+        let mut out = MeshData::default();
+        for index in std::mem::take(&mut self.indices) {
+            let i = index as usize;
+            let mut key = [0u8; size_of::<Vertex>() + size_of::<Extra>() + size_of::<Skin>()];
+            let (vertex, rest) = key.split_at_mut(size_of::<Vertex>());
+            vertex.copy_from_slice(bytemuck::bytes_of(&self.vertices[i]));
+            let (extra, skin) = rest.split_at_mut(size_of::<Extra>());
+            if let Some(e) = self.extra.get(i) {
+                extra.copy_from_slice(bytemuck::bytes_of(e));
+            }
+            if let Some(s) = self.skin.get(i) {
+                skin.copy_from_slice(&bytemuck::bytes_of(s)[..skin.len()]);
+            }
+            let new = *seen.entry(key).or_insert_with(|| {
+                out.vertices.push(self.vertices[i]);
+                out.extra.extend(self.extra.get(i));
+                out.skin.extend(self.skin.get(i));
+                out.vertices.len() as u32 - 1
+            });
+            out.indices.push(new);
+        }
+        *self = out;
+    }
+
+    /// Order triangles so that neighbours reuse the post-transform cache
+    /// (Sander et al., "Tipsify"). Only for meshes drawn without blending,
+    /// where the order of triangles cannot be seen.
+    pub fn order_for_cache(&mut self) {
+        const CACHE: u32 = 16;
+        let count = self.vertices.len();
+        let mut live = vec![0u32; count];
+        for &i in &self.indices {
+            live[i as usize] += 1;
+        }
+        let mut first = vec![0usize; count + 1];
+        for v in 0..count {
+            first[v + 1] = first[v] + live[v] as usize;
+        }
+        let mut fill = first.clone();
+        let mut around = vec![0u32; self.indices.len()];
+        for (at, &i) in self.indices.iter().enumerate() {
+            around[fill[i as usize]] = at as u32 / 3;
+            fill[i as usize] += 1;
+        }
+        let mut done = vec![false; self.indices.len() / 3];
+        let mut stamp = vec![0u32; count];
+        let mut time = CACHE + 1;
+        let mut out = Vec::with_capacity(self.indices.len());
+        let (mut stack, mut ring) = (Vec::new(), Vec::new());
+        let mut cursor = 0;
+        let mut fan = (count > 0).then_some(0);
+        while let Some(f) = fan {
+            ring.clear();
+            for &t in &around[first[f]..first[f + 1]] {
+                if std::mem::replace(&mut done[t as usize], true) {
+                    continue;
+                }
+                for &v in &self.indices[t as usize * 3..][..3] {
+                    out.push(v);
+                    stack.push(v as usize);
+                    ring.push(v as usize);
+                    let v = v as usize;
+                    live[v] -= 1;
+                    if time - stamp[v] > CACHE {
+                        stamp[v] = time;
+                        time += 1;
+                    }
+                }
+            }
+            // The neighbour longest in the cache that will still be in it
+            // after its own triangles.
+            let age = |v: usize| {
+                let age = time - stamp[v];
+                if age + 2 * live[v] <= CACHE {
+                    age
+                } else {
+                    0
+                }
+            };
+            fan = ring
+                .iter()
+                .copied()
+                .filter(|&v| live[v] > 0)
+                .max_by_key(|&v| age(v))
+                .or_else(|| std::iter::from_fn(|| stack.pop()).find(|&v| live[v] > 0))
+                .or_else(|| {
+                    while cursor < count && live[cursor] == 0 {
+                        cursor += 1;
+                    }
+                    (cursor < count).then_some(cursor)
+                });
+        }
+        self.indices = out;
+    }
+
     /// Area-weighted smooth normals over shared indices.
     pub fn compute_normals(&mut self) {
         let mut sum = vec![Vec3::ZERO; self.vertices.len()];
@@ -196,5 +295,60 @@ impl MeshData {
             let n = Vec3::new(a.cos(), 0., -a.sin());
             (n * radius + Vec3::Y * v * height, n)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn corners(mesh: &MeshData) -> Vec<[[u32; 3]; 3]> {
+        let mut all: Vec<_> = mesh
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| t.map(|i| mesh.vertices[i as usize].position.map(f32::to_bits)))
+            .collect();
+        all.sort_unstable();
+        all
+    }
+
+    /// Vertex shader runs with a 16 entry FIFO cache.
+    fn misses(indices: &[u32]) -> usize {
+        let mut cache = std::collections::VecDeque::new();
+        let mut misses = 0;
+        for i in indices {
+            if !cache.contains(i) {
+                misses += 1;
+                cache.push_back(*i);
+                if cache.len() > 16 {
+                    cache.pop_front();
+                }
+            }
+        }
+        misses
+    }
+
+    #[test]
+    fn welding_and_ordering_keep_the_triangles_and_save_vertex_work() {
+        let grid = MeshData::grid(40, 40, |u, v| (Vec3::new(u, v, 0.), Vec3::Z));
+        // Unshared corners, as the original's non-indexed parts come.
+        let mut mesh = MeshData {
+            vertices: grid
+                .indices
+                .iter()
+                .map(|&i| grid.vertices[i as usize])
+                .collect(),
+            indices: (0..grid.indices.len() as u32).collect(),
+            ..Default::default()
+        };
+        mesh.weld();
+        assert_eq!(mesh.vertices.len(), grid.vertices.len());
+        assert_eq!(corners(&mesh), corners(&grid));
+        let before = misses(&mesh.indices);
+        mesh.order_for_cache();
+        assert_eq!(corners(&mesh), corners(&grid));
+        assert!(misses(&mesh.indices) * 4 < before * 3, "{before}");
     }
 }

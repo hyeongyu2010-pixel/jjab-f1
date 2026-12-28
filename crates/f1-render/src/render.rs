@@ -662,9 +662,12 @@ fn collect(
     view: &View,
     aspect: f32,
     cascade_list: &[Cascade],
+    height: u32,
     instances: &mut Vec<InstanceRaw>,
 ) -> ViewList {
     let camera = &view.camera;
+    // Pixels a metre covers at one metre.
+    let pixels = camera.projection(aspect).y_axis.y * height as f32 * 0.5;
     let frustum = Frustum::new(camera.projection(aspect) * camera.view());
     let shadow_frusta: Vec<Frustum> = cascade_list
         .iter()
@@ -762,13 +765,22 @@ fn collect(
         };
         let meshes: Vec<_> = set.lods.iter().map(|l| r.meshes.get(l.mesh.0)).collect();
         for placed in &set.instances {
-            let distance = placed.center.distance(camera.position) as f32 - placed.radius;
+            let centre = placed.center.distance(camera.position) as f32;
+            let distance = centre - placed.radius;
             let Some(level) = set.lods.iter().position(|l| distance < l.distance) else {
                 continue;
             };
-            if let Some(mesh) = meshes[level] {
+            let stand_in = (level == 0)
+                .then(|| {
+                    let size = pixels / distance.max(0.1);
+                    set.coarser.iter().take_while(|c| size < c.1).last()
+                })
+                .flatten()
+                .and_then(|c| Some((c.0, r.meshes.get(c.0 .0)?)));
+            let chosen = stand_in.or_else(|| Some((set.lods[level].mesh, meshes[level]?)));
+            if let Some((id, mesh)) = chosen {
                 add(
-                    set.lods[level].mesh.0,
+                    id.0,
                     mesh,
                     set.lods[level].material.0,
                     &placed.instance,
@@ -1289,7 +1301,15 @@ fn frame(
                     .queue
                     .write_buffer(&vs.globals[1 + c], 0, bytemuck::bytes_of(&g));
             }
-            lists.push(collect(r, i, view, aspect, &cascade_list, &mut instances));
+            lists.push(collect(
+                r,
+                i,
+                view,
+                aspect,
+                &cascade_list,
+                size[1],
+                &mut instances,
+            ));
         }
         let mut faces = Vec::new();
         let due = state.probe.as_mut().map_or(Vec::new(), Probe::advance);
@@ -1321,7 +1341,8 @@ fn frame(
                     .queue
                     .write_buffer(&probe.globals[face], 0, bytemuck::bytes_of(&g));
                 let bit = PROBE_VIEW.trailing_zeros() as usize;
-                let list = collect(r, bit, &view, 1., &[], &mut instances);
+                let size = crate::probe::face_size(q.reflections);
+                let list = collect(r, bit, &view, 1., &[], size, &mut instances);
                 faces.push((face, list));
             }
         }

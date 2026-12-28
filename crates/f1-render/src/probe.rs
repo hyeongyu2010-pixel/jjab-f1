@@ -13,6 +13,10 @@ pub const PROBE_VIEW: u8 = 0x80;
 const SIZES: [u32; 4] = [0, 256, 512, 1024];
 const RATES: [u32; 4] = [0, 1, 2, 3];
 
+pub(crate) fn face_size(reflections: u32) -> u32 {
+    SIZES[reflections.min(3) as usize]
+}
+
 /// Layer `i` of the cube holds the view along `DIRECTIONS[i]`. Sampling it with
 /// `(-d.x, d.y, d.z)` returns what lies in world direction `d`.
 const DIRECTIONS: [(Vec3, Vec3); 6] = [

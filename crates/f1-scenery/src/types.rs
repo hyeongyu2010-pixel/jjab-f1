@@ -242,6 +242,9 @@ pub struct InstanceGroup {
     pub label: &'static str,
     /// Nearest first. Beyond the last distance nothing is drawn.
     pub lods: Vec<Lod>,
+    /// Coarser stand-ins for the first level, finest first: a mesh serves
+    /// instances where a metre covers fewer than its number of pixels.
+    pub coarser: Vec<(Mesh, f32)>,
     pub instances: Vec<Instance>,
     pub bounds: Aabb,
     /// Centroid of the instance origins (tree LOD uses it).

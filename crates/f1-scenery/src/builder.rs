@@ -270,6 +270,7 @@ impl<'a> Builder<'a> {
         self.groups.push(InstanceGroup {
             label,
             lods,
+            coarser: Vec::new(),
             instances,
             bounds,
             center,

@@ -28,36 +28,105 @@ fn scaled(mut g: Geo, x: f64, y: f64, z: f64) -> Geo {
     g
 }
 
+/// Tessellation of `person_hi`. Coarser ones keep every part in place, so the
+/// pose, the raised arms and the colours by part survive.
+struct Detail {
+    torso: (usize, usize),
+    shoulders: (usize, usize),
+    neck: usize,
+    head: (usize, usize),
+    cap: (usize, usize),
+    limb: usize,
+    hands: bool,
+}
+
+/// The original's.
+const FULL: Detail = Detail {
+    torso: (9, 2),
+    shoulders: (8, 6),
+    neck: 6,
+    head: (9, 7),
+    cap: (9, 5),
+    limb: 6,
+    hands: true,
+};
+/// Within 0.7 pixels of `FULL` below 20 pixels a metre.
+const MIDDLE: Detail = Detail {
+    torso: (5, 1),
+    shoulders: (5, 3),
+    neck: 3,
+    head: (6, 4),
+    cap: (6, 2),
+    limb: 4,
+    hands: false,
+};
+/// Within half a pixel below 8 pixels a metre.
+const DISTANT: Detail = Detail {
+    torso: (4, 1),
+    shoulders: (4, 2),
+    neck: 0,
+    head: (4, 3),
+    cap: (4, 2),
+    limb: 3,
+    hands: false,
+};
+
+/// Radius factor giving an n-sided prism the mean width of an m-sided one.
+fn widen(n: usize, m: usize) -> f64 {
+    let width = |n: usize| n as f64 * (std::f64::consts::PI / n as f64).sin();
+    width(m) / width(n)
+}
+
 /// `personHi`: seated, with shoulders, neck, head and knees.
-fn person_hi() -> Vec<Geo> {
-    let seg = |a: [f64; 3], b: [f64; 3], r0: f64, r1: f64, f: f32, n: usize| {
+fn person_hi(d: &Detail) -> Vec<Geo> {
+    let limb = |a: [f64; 3], b: [f64; 3], r0: f64, r1: f64, f: f32, n: usize, k: f64| {
         let (a, b) = (DVec3::from(a), DVec3::from(b));
-        let d = b - a;
+        let along = b - a;
         let g = moved(
-            cylinder_ex(r1, r0, d.length(), n, 1, false),
+            cylinder_ex(r1 * k, r0 * k, along.length(), n, 1, false),
             0.0,
-            d.length() / 2.0,
+            along.length() / 2.0,
             0.0,
         );
-        let q = DQuat::from_rotation_arc(v3(0.0, 1.0, 0.0), unit(d));
+        let q = DQuat::from_rotation_arc(v3(0.0, 1.0, 0.0), unit(along));
         part(apply(g, &DMat4::from_rotation_translation(q, a)), f)
     };
-    let ball = |p: [f64; 3], r: f64, s: [f64; 3], f: f32, a: usize, b: usize| {
-        let g = scaled(geom::sphere(r, a, b), s[0], s[1], s[2]);
+    let seg = |a, b, r0, r1, f| limb(a, b, r0, r1, f, d.limb, widen(d.limb, 6));
+    let ball = |p: [f64; 3], r: f64, s: [f64; 3], f: f32, (a, b): (usize, usize), of: usize| {
+        let g = scaled(geom::sphere(r * widen(a, of), a, b), s[0], s[1], s[2]);
         part(moved(g, p[0], p[1], p[2]), f)
     };
-    let mut torso = scaled(cylinder_ex(0.185, 0.15, 0.46, 9, 2, false), 1.0, 1.0, 0.62);
+    let (n, rows) = d.torso;
+    let k = widen(n, 9);
+    let mut torso = scaled(
+        cylinder_ex(0.185 * k, 0.15 * k, 0.46, n, rows, false),
+        1.0,
+        1.0,
+        0.62,
+    );
     torso.translate(0.0, 0.27, 0.02);
-    let mut cap = scaled(sphere_cap(0.108, 9, 5, 6.3, 1.45), 0.9, 1.14, 1.04);
+    let (n, rows) = d.cap;
+    let r = 0.108 * widen(n, 9);
+    let mut cap = scaled(sphere_cap(r, n, rows, 6.3, 1.45), 0.9, 1.14, 1.04);
     cap.rotate_x(-0.22);
     cap.translate(0.0, 0.755, 0.008);
     let mut g = vec![
         part(torso, 0.0),
-        ball([0.0, 0.5, 0.02], 0.19, [1.02, 0.42, 0.6], 0.0, 8, 6),
-        seg([0.0, 0.5, 0.02], [0.0, 0.64, 0.0], 0.055, 0.05, 1.0, 6),
-        ball([0.0, 0.74, -0.01], 0.1, [0.86, 1.16, 1.0], 1.0, 9, 7),
+        ball(
+            [0.0, 0.5, 0.02],
+            0.19,
+            [1.02, 0.42, 0.6],
+            0.0,
+            d.shoulders,
+            8,
+        ),
+        ball([0.0, 0.74, -0.01], 0.1, [0.86, 1.16, 1.0], 1.0, d.head, 9),
         part(cap, 2.0),
     ];
+    if d.neck > 0 {
+        let (a, b) = ([0.0, 0.5, 0.02], [0.0, 0.64, 0.0]);
+        g.push(limb(a, b, 0.055, 0.05, 1.0, d.neck, widen(d.neck, 6)));
+    }
     for s in [-1.0, 1.0] {
         g.push(seg(
             [s * 0.2, 0.5, 0.02],
@@ -65,7 +134,6 @@ fn person_hi() -> Vec<Geo> {
             0.058,
             0.046,
             4.0,
-            6,
         ));
         g.push(seg(
             [s * 0.245, 0.24, -0.02],
@@ -73,23 +141,23 @@ fn person_hi() -> Vec<Geo> {
             0.043,
             0.036,
             5.0,
-            6,
         ));
-        g.push(ball(
-            [s * 0.12, 0.13, -0.27],
-            0.042,
-            [1.0, 0.8, 1.2],
-            5.0,
-            5,
-            4,
-        ));
+        if d.hands {
+            g.push(ball(
+                [s * 0.12, 0.13, -0.27],
+                0.042,
+                [1.0, 0.8, 1.2],
+                5.0,
+                (5, 4),
+                5,
+            ));
+        }
         g.push(seg(
             [s * 0.085, 0.05, 0.02],
             [s * 0.11, 0.09, -0.4],
             0.085,
             0.066,
             3.0,
-            6,
         ));
         g.push(seg(
             [s * 0.11, 0.09, -0.4],
@@ -97,7 +165,6 @@ fn person_hi() -> Vec<Geo> {
             0.058,
             0.045,
             3.0,
-            6,
         ));
     }
     g
@@ -131,7 +198,7 @@ pub fn stands(b: &mut Builder) {
     let g = b.g;
     let n = t.n;
     let person = merge(if b.q.person_detail {
-        person_hi()
+        person_hi(&FULL)
     } else {
         person_low()
     });
@@ -294,7 +361,14 @@ pub fn stands(b: &mut Builder) {
                 });
             }
         }
+        let seated = people.len();
         b.instanced("crowd", &person, crowd, people, NONE);
+        if seated > 0 && b.q.person_detail {
+            let group = b.groups.last_mut().expect("crowd");
+            group.coarser = [(MIDDLE, 20.0), (DISTANT, 8.0)]
+                .map(|(d, pixels)| (mesh_of(&merge(person_hi(&d))), pixels))
+                .into();
+        }
     }
     b.instanced("columns", &column, metal, columns, CAST);
 }

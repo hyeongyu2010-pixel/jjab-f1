@@ -290,8 +290,19 @@ impl SceneryView {
         id
     }
 
-    fn add_mesh(&mut self, r: &mut Renderer, mesh: &f1_scenery::Mesh) -> MeshId {
-        let id = r.add_mesh(mesh_data(mesh));
+    fn add_mesh(
+        &mut self,
+        r: &mut Renderer,
+        mesh: &f1_scenery::Mesh,
+        material: MaterialId,
+    ) -> MeshId {
+        let mut data = mesh_data(mesh);
+        data.weld();
+        let material = r.material(material);
+        if material.is_some_and(|m| !m.blend.transparent()) {
+            data.order_for_cache();
+        }
+        let id = r.add_mesh(data);
         self.meshes.push(id);
         id
     }
@@ -303,7 +314,7 @@ impl SceneryView {
         } else {
             self.variant(r, c.material.0, c.cast_shadow, c.receive_shadow)
         };
-        let mesh = self.add_mesh(r, &c.mesh);
+        let mesh = self.add_mesh(r, &c.mesh, material);
         self.chunks.push(ChunkDraw {
             mesh,
             material,
@@ -327,7 +338,7 @@ impl SceneryView {
             .iter()
             .map(|lod| {
                 let material = self.variant(r, lod.material.0, g.cast_shadow, g.receive_shadow);
-                let mesh = self.add_mesh(r, &lod.mesh);
+                let mesh = self.add_mesh(r, &lod.mesh, material);
                 let set = r.add_instances(
                     &[Lod {
                         mesh,
@@ -336,6 +347,12 @@ impl SceneryView {
                     }],
                     &instances,
                 );
+                let coarser: Vec<_> = g
+                    .coarser
+                    .iter()
+                    .map(|(mesh, pixels)| (self.add_mesh(r, mesh, material), *pixels))
+                    .collect();
+                r.set_instance_detail(set, &coarser);
                 Level {
                     set,
                     distance: lod.distance,
@@ -355,7 +372,7 @@ impl SceneryView {
         let mut shaders = HashMap::new();
         if let Some(lod) = &scene.grass {
             let material = self.variant(r, lod.material.0, false, true);
-            let mesh = self.add_mesh(r, &lod.mesh);
+            let mesh = self.add_mesh(r, &lod.mesh, material);
             self.grass.lod = Some((mesh, material));
         }
         let (mut line, material) = dynamic::racing_line(track);
@@ -363,7 +380,7 @@ impl SceneryView {
         let material = self.convert(r, &mut shaders, &material);
         let materials = [0, 1].map(|_| r.add_material(material.clone()));
         self.materials.extend(materials);
-        self.line = Some((self.add_mesh(r, &line), materials));
+        self.line = Some((self.add_mesh(r, &line, materials[0]), materials));
         self.line_mesh = Some(line);
         for (marker, (mesh, material)) in
             [dynamic::beacon(), dynamic::aim()].into_iter().enumerate()
@@ -374,7 +391,7 @@ impl SceneryView {
                 ..material
             });
             self.materials.push(material);
-            let entry = Some((self.add_mesh(r, &mesh), material));
+            let entry = Some((self.add_mesh(r, &mesh, material), material));
             if marker == 0 {
                 self.beacon = entry;
             } else {

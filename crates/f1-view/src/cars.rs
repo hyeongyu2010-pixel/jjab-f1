@@ -108,7 +108,7 @@ struct Level {
 
 impl Level {
     fn new(r: &mut Renderer, model: Model) -> Level {
-        let mut add = |g: &f1_gen::geom::Geo| r.add_mesh(upload::mesh(g));
+        let mut add = |g: &f1_gen::geom::Geo| r.add_mesh(upload::welded(g));
         let body = add(&model.body);
         let front = model.front.as_ref().map(&mut add);
         let rear = model.rear.as_ref().map(&mut add);
@@ -119,7 +119,7 @@ impl Level {
         let bed = model.bed.as_ref().map(&mut add);
         let inner = model.inner.as_ref().map(&mut add);
         let winglet = model.winglet.as_ref().map(|g| {
-            let mut mirrored = upload::mesh(g);
+            let mut mirrored = upload::welded(g);
             for v in &mut mirrored.vertices {
                 v.position[0] = -v.position[0];
                 v.normal[0] = -v.normal[0];
@@ -127,7 +127,7 @@ impl Level {
             for t in mirrored.indices.as_chunks_mut::<3>().0 {
                 t.swap(1, 2);
             }
-            [r.add_mesh(upload::mesh(g)), r.add_mesh(mirrored)]
+            [r.add_mesh(upload::welded(g)), r.add_mesh(mirrored)]
         });
         Level {
             model: Rc::new(model),
@@ -280,7 +280,7 @@ impl Garage {
             Self::random(seed)
         });
         self.debris.push(Flying {
-            mesh: r.add_mesh(upload::mesh(&piece.geo)),
+            mesh: r.add_mesh(upload::welded(&piece.geo)),
             material,
             flight,
         });
@@ -398,7 +398,7 @@ impl CarView {
             let (image, quad) = carview::contact_shadow(car);
             let texture = r.add_texture(upload::texture(image, false));
             Shadow {
-                mesh: r.add_mesh(upload::mesh(&quad)),
+                mesh: r.add_mesh(upload::welded(&quad)),
                 material: r.add_material(Material {
                     textures: [Some(texture), None, None, None],
                     unlit: true,
@@ -547,7 +547,7 @@ impl CarView {
                 let Some(geo) = geo else { continue };
                 match slot {
                     Some(id) => r.update_mesh(*id, upload::mesh(geo)),
-                    None => *slot = Some(r.add_mesh(upload::mesh(geo))),
+                    None => *slot = Some(r.add_mesh(upload::welded(geo))),
                 }
             }
         }
@@ -700,7 +700,7 @@ impl CarView {
         if car.d.auto && car.fsd > 0 && distance < 400.0 {
             if let Some(pod) = design(car.kind.key()).and_then(|d| d.pod) {
                 let mesh = *garage.fsd.entry(car.kind).or_insert_with(|| {
-                    r.add_mesh(upload::mesh(&carview::fsd_light(pod, car.d.hl)))
+                    r.add_mesh(upload::welded(&carview::fsd_light(pod, car.d.hl)))
                 });
                 let light = *garage.fsd_material.get_or_insert_with(|| {
                     let [x, y, z] = carview::FSD_COLOR;

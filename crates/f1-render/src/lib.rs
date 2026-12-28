@@ -303,6 +303,10 @@ impl Renderer {
         }))
     }
 
+    pub fn material(&self, id: MaterialId) -> Option<&Material> {
+        Some(&self.materials.get(id.0)?.material)
+    }
+
     pub fn material_mut(&mut self, id: MaterialId) -> Option<&mut Material> {
         let entry = self.materials.get_mut(id.0)?;
         entry.bind = None;
@@ -350,9 +354,19 @@ impl Renderer {
             .collect();
         InstanceSetId(self.sets.insert(InstanceSet {
             lods: lods.to_vec(),
+            coarser: Vec::new(),
             instances,
             cast_shadow: true,
         }))
+    }
+
+    /// Stand-ins for the first level of detail by size on screen, finest
+    /// first: a mesh serves the instances where a metre covers fewer than its
+    /// number of pixels at the internal resolution.
+    pub fn set_instance_detail(&mut self, id: InstanceSetId, coarser: &[(MeshId, f32)]) {
+        if let Some(set) = self.sets.get_mut(id.0) {
+            set.coarser = coarser.to_vec();
+        }
     }
 
     /// Keep a whole set out of the shadow maps, whatever its materials say.

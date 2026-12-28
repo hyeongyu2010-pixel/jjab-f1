@@ -33,6 +33,13 @@ pub fn mesh(g: &Geo) -> MeshData {
     }
 }
 
+/// `mesh` with identical vertices shared, for geometry uploaded once.
+pub fn welded(g: &Geo) -> MeshData {
+    let mut data = mesh(g);
+    data.weld();
+    data
+}
+
 pub fn texture(image: Image, mipmaps: bool) -> TextureData {
     TextureData {
         width: image.width,
