@@ -31,13 +31,15 @@ fn mesh_data(mesh: &f1_scenery::Mesh) -> MeshData {
 pub struct RopeAssets {
     hook: MeshId,
     ring: MeshId,
-    materials: [MaterialId; 3],
+    cable: MeshId,
+    materials: [MaterialId; 4],
 }
 
 impl RopeAssets {
     pub fn new(r: &mut Renderer) -> RopeAssets {
         let hook = r.add_mesh(mesh_data(&dynamic::hook().0));
         let ring = r.add_mesh(mesh_data(&dynamic::aim().0));
+        let cable = r.add_mesh(mesh_data(&dynamic::cable()));
         let rope = Material {
             double_sided: true,
             ..Material::standard(hex_linear(0x3a3d40), 0.42, 0.8)
@@ -55,11 +57,27 @@ impl RopeAssets {
             order: 950,
             ..Default::default()
         };
+        let steel = Material::standard(hex_linear(0x8d9296), 0.42, 0.75);
         RopeAssets {
             hook,
             ring,
-            materials: [rope, metal, marker].map(|m| r.add_material(m)),
+            cable,
+            materials: [rope, metal, marker, steel].map(|m| r.add_material(m)),
         }
+    }
+
+    /// Queues the tow truck's winch cable between two points (`Tow::cable`).
+    pub fn cable(&self, r: &mut Renderer, [a, b]: [[f64; 3]; 2]) {
+        let (a, b) = (DVec3::from_array(a), DVec3::from_array(b));
+        let Some(along) = (b - a).try_normalize() else {
+            return;
+        };
+        let at = DMat4::from_scale_rotation_translation(
+            DVec3::new(1.0, a.distance(b), 1.0),
+            DQuat::from_rotation_arc(DVec3::Y, along),
+            a,
+        );
+        r.draw(self.cable, self.materials[3], at);
     }
 
     /// Queues the hook marker over `car`, facing `camera`. `time` is how long

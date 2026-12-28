@@ -975,7 +975,12 @@ pub fn suit_texture(name: &str, no: u32, team: &str, colors: [&str; 3], cheat: b
             40.0,
         ),
     );
-    let no = no.to_string();
+    // number 0: the pit crew, who have none
+    let no = if no == 0 {
+        String::new()
+    } else {
+        no.to_string()
+    };
     t(&mut g, name, 372.0, 262.0, 160.0, 34.0, ink, 800);
     t(&mut g, name, 768.0, 230.0, 400.0, 84.0, ink, 900);
     t(&mut g, &no, 768.0, 430.0, 420.0, 270.0, ink, 900);

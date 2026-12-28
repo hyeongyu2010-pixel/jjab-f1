@@ -86,6 +86,15 @@ fn standard(color: &str, roughness: f32, metalness: f32, double_sided: bool) -> 
     }
 }
 
+pub fn cable() -> Mesh {
+    mesh_of(&moved(
+        cylinder_ex(0.014, 0.014, 1.0, 6, 1, false),
+        0.0,
+        0.5,
+        0.0,
+    ))
+}
+
 pub fn rope_material() -> Material {
     standard("#3a3d40", 0.42, 0.8, true)
 }

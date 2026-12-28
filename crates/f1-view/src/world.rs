@@ -1,12 +1,15 @@
 //! Keeps the car, driver and rope views in step with a `World`.
 
 use crate::cars::{CarLook, CarView, Frame, Garage};
+use crate::crew::Crew;
 use crate::people::{DriverLook, HumanView, People};
 use crate::ropes::{RopeAssets, RopeView};
 use f1_core::ped::Ped;
 use f1_core::physics::Car;
+use f1_core::terrain::Terrain;
 use f1_core::track::Loc;
-use f1_core::world::{Pilot, PlayerMode, World};
+use f1_core::track::Track;
+use f1_core::world::{GameMode, Pilot, PlayerMode, World};
 use f1_gen::carview::DashInfo;
 use f1_render::glam::DVec3;
 use f1_render::{Camera, Renderer, PROBE_VIEW};
@@ -45,6 +48,10 @@ pub struct WorldView {
     walkers: HashMap<(String, u32), HumanView>,
     ropes: HashMap<usize, RopeView>,
     aim_time: [f64; 2],
+    crew: Crew,
+    /// The player standing beside the car in the menu (`stageDriver`).
+    staged: Option<(DriverLook, HumanView)>,
+    stage_time: f64,
 }
 
 impl WorldView {
@@ -58,6 +65,9 @@ impl WorldView {
             walkers: HashMap::new(),
             ropes: HashMap::new(),
             aim_time: [0.0; 2],
+            crew: Crew::default(),
+            staged: None,
+            stage_time: 0.0,
         }
     }
 
@@ -75,6 +85,10 @@ impl WorldView {
             v.remove(r);
         }
         self.garage.clear_debris(r);
+        self.crew.clear(r);
+        if let Some((_, v)) = self.staged.take() {
+            v.remove(r);
+        }
         self.aim_time = [0.0; 2];
         r.probe = None;
     }
@@ -196,6 +210,19 @@ impl WorldView {
         self.draw_players(r, world, d);
         self.draw_walkers(r, world, d);
         self.draw_ropes(r, world, d);
+        if world.options.mode != GameMode::Time {
+            let count = r.quality().npc;
+            let eyes: Vec<DVec3> = d.eyes.iter().map(|e| e.camera.position).collect();
+            self.crew.draw(
+                r,
+                &mut self.people,
+                &self.garage,
+                &world.track,
+                count,
+                &eyes,
+                d.dt,
+            );
+        }
 
         let terrain = world.terrain.clone();
         let track = world.track.clone();
@@ -307,6 +334,9 @@ impl WorldView {
                 d.dt,
             );
         }
+        if let Some(cable) = world.tow.as_ref().and_then(|t| t.cable) {
+            self.ropes_assets.cable(r, cable);
+        }
         // Each player's marker is seen in every view, as in the original.
         for (n, time) in self.aim_time.iter_mut().enumerate() {
             let target = world.players.get(n).and_then(|p| p.aim);
@@ -317,6 +347,46 @@ impl WorldView {
                     .aim(r, car, &eye.camera, *time, !PROBE_VIEW);
             }
         }
+    }
+
+    /// The player's figure standing beside the menu's car (`placeH`,
+    /// `menuFrame`). Call after [`WorldView::showcase`].
+    pub fn stage_driver(
+        &mut self,
+        r: &mut Renderer,
+        look: &DriverLook,
+        car: &Car,
+        track: &Track,
+        terrain: &Terrain,
+        dt: f64,
+    ) {
+        if self.staged.as_ref().is_some_and(|(l, _)| l != look) {
+            if let Some((_, v)) = self.staged.take() {
+                v.remove(r);
+            }
+        }
+        let (_, view) = self.staged.get_or_insert_with(|| {
+            let v = HumanView::new(&mut self.people, &self.garage, r, look);
+            (look.clone(), v)
+        });
+        let mut ped = Ped::new();
+        let (x, z) = (-car.d.hw - 0.75, -0.5);
+        let m = &car.r;
+        ped.p = [
+            car.p[0] + m[0] * x + m[2] * z,
+            0.0,
+            car.p[2] + m[6] * x + m[8] * z,
+        ];
+        let mut hint = Loc {
+            i: car.loc.i,
+            ..Default::default()
+        };
+        ped.p[1] = terrain.ground(track, ped.p[0], ped.p[2], 1e3, &mut hint);
+        ped.yaw = m[2].atan2(m[8]) + 0.7;
+        self.stage_time += dt;
+        let head = (self.stage_time * 0.4).sin() * 0.2;
+        view.walk(&mut self.people, &ped, [head, 0.0], dt);
+        view.draw(&self.people, r, !0);
     }
 
     /// The single car on the menu's circuit.
