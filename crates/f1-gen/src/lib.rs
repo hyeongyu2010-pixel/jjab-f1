@@ -1,5 +1,15 @@
-//! 절차적 메시와 텍스처 생성. 아직 구현하지 않은 자리표시 크레이트다.
+//! 절차적 메시와 텍스처 생성. GPU에 의존하지 않는 CPU 데이터만 만든다.
 //!
-//! 원본의 `carmodel.js`, `roadcars.js`, `offcars.js`, `scenery.js`, `tex.js`가
-//! 만들던 차량, 노면, 지형, 풍경, 텍스처를 GPU에 의존하지 않는 CPU 데이터로
-//! 만들 예정이다.
+//! - [`geom`]: 원본이 쓰던 three.js 지오메트리 생성기 (정점 순서, UV, 법선 동일)
+//! - [`paint`]: 텍스처 아틀라스를 그리는 2D 캔버스
+
+// The original's literal constants (6.28318, 6.283, 3.14) are kept so that the
+// generated vertices match it; the other two are style only.
+#![allow(
+    clippy::approx_constant,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::type_complexity
+)]
+
+pub mod geom;
+pub mod paint;
