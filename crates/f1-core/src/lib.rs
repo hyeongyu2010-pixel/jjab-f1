@@ -7,6 +7,7 @@
 //! 트랙과 데이터([`track`], [`circuits`], [`track_data`]), 지형([`terrain`]),
 //! 기록판([`board`])이 구현되어 있다. 원본과 같은 숫자 연산은 [`jsmath`]에 있다.
 
+pub mod ai;
 pub mod board;
 pub mod circuits;
 pub mod jsmath;
