@@ -142,10 +142,11 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let mask = textureSample(t3, s3, vec2f(aq.x, 1.0 - aq.y)).rgb;
     let dash = textureSample(t0, s0, vec2f(sq.x, 1.0 - sq.y)).rgb;
 
-    if cab.w > 0.5 && z == 1 && p.z > cab.x && p.z < cab.y && abs(p.x) < cab.z && p.y > 0.3 { discard; }
+    // Cut-outs: discarded at the end, FXC fails on an early discard here.
+    var cut = cab.w > 0.5 && z == 1 && p.z > cab.x && p.z < cab.y && abs(p.x) < cab.z && p.y > 0.3;
     if arch.z > 0.0 && (z == 1 || z == 2) && abs(p.x) > 0.55 {
         let wy = arch.z - 0.046;
-        if length(vec2f(p.z - arch.x, p.y - wy)) < arch.z || length(vec2f(p.z - arch.y, p.y - wy)) < arch.z { discard; }
+        cut = cut || length(vec2f(p.z - arch.x, p.y - wy)) < arch.z || length(vec2f(p.z - arch.y, p.y - wy)) < arch.z;
     }
 
     if z == 0 {
@@ -360,4 +361,5 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
             (*s).clearcoat_override = vec4f(seen * fr * coat * mix(0.2, 1.0, cO), 1.0);
         }
     }
+    if cut { discard; }
 }

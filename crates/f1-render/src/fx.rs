@@ -7,7 +7,7 @@ use crate::{
 use glam::Mat3;
 use std::collections::HashMap;
 
-pub(crate) const PARTICLE_HOOKS: &str = "
+pub const PARTICLE_HOOKS: &str = "
 fn fx_hash(p: vec2f) -> f32 {
     var q = fract(vec3f(p.x, p.y, p.x) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -78,7 +78,7 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
 ";
 
 /// user[0]: car speed, car distance, track length.
-pub(crate) const LINE_HOOKS: &str = "
+pub const LINE_HOOKS: &str = "
 fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let speed = m.user[0].x;
     let here = m.user[0].y;
@@ -950,7 +950,7 @@ impl Fx {
                     color: [e.color[0], e.color[1], e.color[2], alpha],
                     param,
                 },
-                views: !0,
+                views: !crate::PROBE_VIEW,
             });
         }
     }
