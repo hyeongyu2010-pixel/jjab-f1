@@ -1,8 +1,7 @@
 //! `assets/tracks.json`의 원본 트랙 데이터.
 //!
 //! 좌표 배열은 앞 값과의 차이를 정수로 저장한다. 여기서는 원본 `track.js`의
-//! `undelta`와 `/10` 복원만 옮겼다. 2배 업샘플, 가우시안 평활화 같은 트랙
-//! 생성 단계는 아직 없다.
+//! `undelta`와 `/10` 복원을 맡고, 트랙 생성은 [`crate::track`]이 한다.
 
 use serde::Deserialize;
 
@@ -41,6 +40,43 @@ pub struct RawTrack {
     pub corners: Vec<f64>,
     /// 코너 번호.
     pub cnum: Vec<String>,
+    /// 점프대와 노면 구간 (오프로드 코스만).
+    #[serde(skip)]
+    pub off: Option<OffData>,
+}
+
+/// 점프대 또는 연속 둔덕.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Jump {
+    /// 조절점 좌표의 위치.
+    pub p: [f64; 2],
+    pub up: f64,
+    pub h: f64,
+    pub top: f64,
+    pub dn: f64,
+    /// 넘을 때 알맞은 속도 (km/h).
+    pub v: f64,
+    /// 연속 둔덕 수. 0이면 점프대.
+    pub n: f64,
+    /// 둔덕 간격.
+    pub l: f64,
+    /// 시작 위치 s (m).
+    pub s: f64,
+}
+
+/// 노면 구간: s `a..b` m.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Zone {
+    pub a: f64,
+    pub b: f64,
+    pub s: u8,
+}
+
+/// 오프로드 코스의 추가 데이터.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OffData {
+    pub jumps: Vec<Jump>,
+    pub zones: Vec<Zone>,
 }
 
 /// 부호화를 푼 배열. 좌표계는 원본 데이터 그대로다 (`z`가 높이).
@@ -82,6 +118,13 @@ impl RawTrack {
 /// `tracks.json` 형식의 문자열을 읽는다.
 pub fn parse(json: &str) -> Result<Vec<RawTrack>, serde_json::Error> {
     serde_json::from_str(json)
+}
+
+/// 게임이 쓰는 모든 원본 트랙: 서킷 11개와 오프로드 2개 (`main.js`와 같은 순서).
+pub fn all_raw() -> Vec<RawTrack> {
+    let mut raw = parse(TRACKS_JSON).expect("assets/tracks.json");
+    raw.extend(crate::offtracks::off_raw());
+    raw
 }
 
 #[cfg(test)]

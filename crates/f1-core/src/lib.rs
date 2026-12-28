@@ -4,6 +4,15 @@
 //! 옮긴다. 계산은 `f64`로 하고, 원본이 `Float32Array`에 저장하던 값만 `f32`로
 //! 저장한다. 이식 순서는 `docs/PORTING.md`를 따른다.
 //!
-//! 지금은 트랙 원본 데이터 읽기([`track_data`])만 구현되어 있다.
+//! 트랙과 데이터([`track`], [`circuits`], [`track_data`]), 지형([`terrain`]),
+//! 기록판([`board`])이 구현되어 있다. 원본과 같은 숫자 연산은 [`jsmath`]에 있다.
 
+pub mod board;
+pub mod circuits;
+pub mod jsmath;
+pub mod offtracks;
+pub mod people;
+pub mod rawgen;
+pub mod terrain;
+pub mod track;
 pub mod track_data;
