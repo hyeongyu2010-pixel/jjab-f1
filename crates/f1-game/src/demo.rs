@@ -25,7 +25,7 @@ pub struct DemoOptions {
     pub quality: Quality,
     pub split: Split,
     pub capture: Option<(u32, u32, std::ffi::CString)>,
-    /// Frames rendered before the capture.
+    /// Frames before the capture or exit; 0 is 120 for captures, else no limit.
     pub frames: u32,
     pub ui: bool,
     /// Only the objects of the three.js comparison page.
@@ -41,7 +41,7 @@ impl Default for DemoOptions {
             quality: Quality::HIGH,
             split: Split::None,
             capture: None,
-            frames: 120,
+            frames: 0,
             ui: true,
             plain: false,
             auto_resolution: false,
@@ -629,6 +629,7 @@ pub fn run(options: DemoOptions) -> Result<(), String> {
     app.set_rendering(true);
     let mut host = Options {
         title: c"JJAB F1 render demo",
+        max_frames: options.frames,
         ..Default::default()
     };
     if let Some((width, height, path)) = &options.capture {
@@ -636,7 +637,11 @@ pub fn run(options: DemoOptions) -> Result<(), String> {
             width: *width,
             height: *height,
             offscreen: true,
-            max_frames: options.frames.max(1),
+            max_frames: if options.frames == 0 {
+                120
+            } else {
+                options.frames
+            },
             capture_path: Some(path.as_c_str()),
             ..host
         };
