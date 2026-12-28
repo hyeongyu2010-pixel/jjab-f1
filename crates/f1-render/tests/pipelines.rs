@@ -33,9 +33,15 @@ fn hooks() -> Vec<(String, String)> {
         .collect();
     found.extend(weather);
     for (name, source) in [
-        ("precip", include_str!("../../f1-view/src/shaders/precip.wgsl")),
+        (
+            "precip",
+            include_str!("../../f1-view/src/shaders/precip.wgsl"),
+        ),
         ("beam", include_str!("../../f1-view/src/shaders/beam.wgsl")),
-        ("spray", include_str!("../../f1-view/src/shaders/spray.wgsl")),
+        (
+            "spray",
+            include_str!("../../f1-view/src/shaders/spray.wgsl"),
+        ),
     ] {
         found.push((name.into(), source.into()));
     }
