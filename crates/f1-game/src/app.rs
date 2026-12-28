@@ -27,7 +27,7 @@ use engine::{
 use f1_core::physics::{Car, STEP};
 use f1_core::track::Track;
 use f1_core::track_data::{all_raw, RawTrack};
-use f1_core::world::{EventKind, FlyStage, Phase, PlayerMode, World};
+use f1_core::world::{EventKind, FlyStage, Phase, PlayerMode, RopeNotice, World};
 use f1_render as fr;
 use f1_render::glam::DVec3;
 use f1_render::{Quality, Renderer, Split, Vec2};
@@ -698,6 +698,10 @@ impl App {
                     FlyStage::Touchdown => race.rigs[0].shake = race.rigs[0].shake.max(0.22),
                     FlyStage::Approach => {}
                 },
+                EventKind::Rope {
+                    notice: RopeNotice::Fire,
+                    ..
+                } => race.rigs[0].shake = race.rigs[0].shake.max(0.08),
                 EventKind::Nitro { level } => {
                     race.rigs[0].shake = race.rigs[0].shake.max(0.12 + *level as f64 * 0.06);
                 }
