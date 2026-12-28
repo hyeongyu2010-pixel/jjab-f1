@@ -6,6 +6,7 @@
 //! 1/60 s steps that are due.
 
 mod leaderboard;
+mod loading;
 mod menu;
 mod mouse;
 
@@ -58,7 +59,7 @@ enum Purpose {
 
 struct Loading {
     from: mpsc::Receiver<Progress>,
-    text: &'static str,
+    text: String,
     progress: f32,
     purpose: Purpose,
     /// The built circuit on its way into the renderer.
@@ -242,7 +243,7 @@ impl App {
             Ok(from) => {
                 self.state = State::Loading(Box::new(Loading {
                     from,
-                    text: "불러오는 중",
+                    text: "불러오는 중".into(),
                     progress: 0.04,
                     purpose,
                     install: None,
@@ -275,7 +276,7 @@ impl App {
                         old.unload(&mut r);
                     }
                     let loader = SceneryLoader::new(&built.scene, &self.quality);
-                    l.text = "화면에 올리기";
+                    l.text = loading::stage(0.0).into();
                     l.install = Some((built, loader));
                 }
                 Err(mpsc::TryRecvError::Empty) => return,
@@ -300,7 +301,9 @@ impl App {
             }
             // Keep the loading screen moving.
             if !block && start.elapsed().as_millis() >= 8 {
-                l.progress = 0.6 + 0.4 * loader.progress(&built.scene);
+                let done = loader.progress(&built.scene);
+                l.text = loading::stage(done).into();
+                l.progress = 0.3 + 0.7 * done;
                 return;
             }
         }
@@ -607,7 +610,7 @@ impl App {
             State::Loading(l) => self.ui.frame(
                 &mut r.canvas,
                 Screen::Loading {
-                    text: l.text,
+                    text: &l.text,
                     progress: l.progress,
                     lite: l.purpose == Purpose::Menu && self.circuit.is_some(),
                 },

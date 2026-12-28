@@ -161,7 +161,7 @@ pub struct Built {
 
 /// Progress from the loading thread.
 pub enum Progress {
-    Step(&'static str, f32),
+    Step(String, f32),
     Done(Box<Built>),
 }
 
@@ -181,11 +181,12 @@ pub fn load(
         .name("circuit".into())
         .spawn(move || {
             // A closed channel means the game no longer wants the circuit.
-            let _ = send.send(Progress::Step("트랙 계산", 0.1));
+            let building = format!("{} 짓는 중", meta.name);
+            let _ = send.send(Progress::Step(building, 0.06));
             let track = Arc::new(Track::new(&raw[index], meta));
-            let _ = send.send(Progress::Step("지형 계산", 0.3));
+            let _ = send.send(Progress::Step("지형 계산".into(), 0.16));
             let terrain = Arc::new(Terrain::new(&track));
-            let _ = send.send(Progress::Step("풍경 만들기", 0.55));
+            let _ = send.send(Progress::Step("노면 만들기".into(), 0.26));
             let scene = sc::build(&track, &terrain, detail);
             let _ = send.send(Progress::Done(Box::new(Built {
                 circuit: Circuit { track, terrain },
