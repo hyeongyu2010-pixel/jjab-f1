@@ -3,10 +3,12 @@
 use crate::bindings::{Act, Bindings};
 use crate::menu::{car_name, design_col, fmt};
 use crate::settings::Settings;
+use f1_core::ped::Wall;
 use f1_core::people::TEAMS;
 use f1_core::tow::TowPhase;
 use f1_core::tyre::TempState;
 use f1_core::vehicles::{Shape, VehicleId};
+use f1_core::world::WheelHud;
 use f1_core::world::{GameMode, Phase, PitChoice, PlayerMode, World};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +42,8 @@ pub struct DamageState {
     /// Front, rear, left, right, engine.
     pub parts: [f64; 5],
     pub wheels: [WheelState; 4],
+    /// Temperature and wear from the tyre model, when it is on.
+    pub tyres: Option<[WheelHud; 4]>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -381,6 +385,7 @@ impl HudState {
             });
         }
         self.damage = Some(DamageState {
+            tyres: w.tyre_hud(c.id).map(|t| t.wheels),
             f1,
             parts: [c.dm.f, c.dm.r, c.dm.l, c.dm.k, c.dm.e],
             wheels: std::array::from_fn(|k| WheelState {
@@ -510,10 +515,24 @@ impl HudState {
                 }
                 _ => {}
             }
+            // `wallAt`: a low wall within reach can be climbed.
+            let ground = (&*w.track, &*w.terrain);
+            let low = |(q, wall): (f64, Wall)| wall != Wall::Building && q.abs() < 1.1;
+            if p.ped.wall_at(&ground).into_iter().flatten().any(low) {
+                add(Act::jump, "담 넘기".into());
+            }
         } else if let Some((c, _)) = c {
             if c.speed < 3. && c.air == 0 && started && w.time > 4. {
                 add(Act::enter, "내리기".into());
             }
+        }
+        if let Some(left) = w.warmup_left(n) {
+            let text = if left > 0. {
+                format!("웜업 바퀴 · 자리까지 {} m · 건너뛰기", left.round())
+            } else {
+                "웜업 바퀴 · 자리 도착 · 건너뛰기".into()
+            };
+            add(Act::skip_warmup, text);
         }
         if let Some((c, e)) = c {
             if c.air == 1 {

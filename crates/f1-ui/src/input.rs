@@ -284,6 +284,9 @@ impl Devices {
     /// units, which the caller passes to [`Devices::resize`] instead.
     pub fn ui(&mut self, event: UiInput) {
         // Navigate and Activate duplicate the physical keys and buttons.
+        if let UiInput::Wheel { y, .. } = event {
+            self.wheel += f32::from(y);
+        }
         if let UiInput::Pointer { phase, x, y, .. } = event {
             let pos = Vec2::new(f32::from(x), f32::from(y)) / 65535. * self.size;
             match phase {

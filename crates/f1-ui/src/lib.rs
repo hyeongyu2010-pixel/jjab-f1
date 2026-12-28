@@ -72,6 +72,8 @@ pub enum Command {
     FsdGo(f64, f64),
     /// Turn the car into the cheat car (`World::cheat`).
     Cheat,
+    /// Call `World::skip_warmup`.
+    SkipWarmup,
 }
 
 #[derive(Default)]
@@ -416,6 +418,7 @@ impl Ui {
                     );
                     out.commands.push(Command::Press(n, a));
                 }
+                Act::skip_warmup => out.commands.push(Command::SkipWarmup),
                 _ => out.commands.push(Command::Press(n, a)),
             }
         }

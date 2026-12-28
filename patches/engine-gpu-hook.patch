@@ -2,7 +2,8 @@ diff --git a/crates/engine/Cargo.toml b/crates/engine/Cargo.toml
 index d538111..4b8eda8 100644
 --- a/crates/engine/Cargo.toml
 +++ b/crates/engine/Cargo.toml
-@@ -31,4 +31,9 @@ raw-window-handle = { version = "0.6", optional = true }
+@@ -30,5 +30,10 @@ pollster = { version = "1", optional = true }
+ raw-window-handle = { version = "0.6", optional = true }
  wgpu = { version = "31", optional = true, default-features = false, features = ["std", "dx12", "vulkan", "wgsl"] }
  
 +[target.'cfg(target_os = "macos")'.dependencies]
@@ -68,10 +69,34 @@ index 0000000..5dc0ebd
 +    CURRENT.with_borrow(Clone::clone)
 +}
 diff --git a/crates/engine/src/host.rs b/crates/engine/src/host.rs
-index 6c8d7d2..09e38e2 100644
+index 6c8d7d2..a6c0b79 100644
 --- a/crates/engine/src/host.rs
 +++ b/crates/engine/src/host.rs
-@@ -489,4 +489,9 @@ pub trait Application {
+@@ -368,6 +368,11 @@ pub enum UiInput {
+         x: i16,
+         y: i16,
+     },
++    /// Mouse wheel or trackpad scroll in points; positive `y` scrolls down.
++    Wheel {
++        x: i16,
++        y: i16,
++    },
+ }
+ impl Input {
+     pub fn ui(self) -> Option<UiInput> {
+@@ -406,6 +411,10 @@ impl Input {
+                 x: x as i16,
+                 y: y as i16,
+             },
++            11 => UiInput::Wheel {
++                x: x as i16,
++                y: y as i16,
++            },
+             _ => return None,
+         })
+     }
+@@ -488,6 +497,11 @@ pub trait Application {
+         None
      }
      fn picture(&self) -> Picture<'_>;
 +    /// A game-owned wgpu renderer, asked for once before the host starts.
@@ -81,7 +106,9 @@ index 6c8d7d2..09e38e2 100644
 +    }
  }
  /// Native display policy. EDR is selected on a capable Mac display. Switch
-@@ -652,4 +657,8 @@ mod native {
+ /// uses the same linear lighting and tone maps it to an SDR display.
+@@ -651,6 +665,10 @@ mod native {
+     mod windows_render {
          include!("windows_render.rs");
      }
 +    #[cfg(target_os = "macos")]
@@ -90,7 +117,9 @@ index 6c8d7d2..09e38e2 100644
 +    }
      use audio::AudioRenderer;
      use core::{
-@@ -964,4 +973,8 @@ mod native {
+         ffi::{c_char, c_void},
+@@ -963,6 +981,10 @@ mod native {
+         };
          #[cfg(windows)]
          crate::windows_gpu::reset_backend();
 +        #[cfg(any(windows, target_os = "macos"))]
@@ -99,18 +128,21 @@ index 6c8d7d2..09e38e2 100644
 +        mac_gpu::register();
          #[cfg(not(target_os = "macos"))]
          // SAFETY: two disjoint, uniquely borrowed contexts remain alive across all callbacks.
-@@ -977,4 +990,6 @@ mod native {
+         let result = unsafe { engine_host_run(&app, &raw, &mut stats) };
+@@ -976,6 +998,8 @@ mod native {
+             // SAFETY: two disjoint, uniquely borrowed contexts remain alive across all callbacks.
              unsafe { engine_host_run_with_resolution(&app, &raw, &mut stats, width, height) }
          };
 +        #[cfg(any(windows, target_os = "macos"))]
 +        crate::gpu::install(None);
          if result == 0 {
              Ok(stats)
+         } else {
 diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
 index 58d760f..207671c 100644
 --- a/crates/engine/src/lib.rs
 +++ b/crates/engine/src/lib.rs
-@@ -1,4 +1,10 @@
+@@ -1,5 +1,11 @@
  //! Shared game-facing SDK. Time and input originate at the host boundary.
 -#![cfg_attr(not(any(feature = "std", all(windows, feature = "host"))), no_std)]
 +#![cfg_attr(
@@ -122,20 +154,25 @@ index 58d760f..207671c 100644
 +)]
  #![deny(unsafe_op_in_unsafe_fn)]
  extern crate alloc;
-@@ -11,4 +17,6 @@ pub use scene;
+ 
+@@ -10,6 +16,8 @@ pub mod animation;
+ pub use scene;
  pub mod assets;
  pub mod diagnostics;
 +#[cfg(all(any(windows, target_os = "macos"), feature = "host"))]
 +pub mod gpu;
  pub mod graphics;
  pub mod host;
-@@ -33,5 +41,5 @@ pub mod ui;
+ pub mod jobs;
+@@ -32,7 +40,7 @@ pub mod time;
+ pub mod ui;
  #[cfg(all(feature = "host", target_family = "wasm"))]
  mod web;
 -#[cfg(all(windows, feature = "host"))]
 +#[cfg(all(any(windows, target_os = "macos"), feature = "host"))]
  mod windows_gpu;
  #[cfg(all(windows, feature = "host", feature = "3d"))]
+ mod windows_world;
 diff --git a/crates/engine/src/mac_gpu.rs b/crates/engine/src/mac_gpu.rs
 new file mode 100644
 index 0000000..90b5b84
@@ -292,7 +329,8 @@ diff --git a/crates/engine/src/runtime.rs b/crates/engine/src/runtime.rs
 index 56d801c..00c3fc6 100644
 --- a/crates/engine/src/runtime.rs
 +++ b/crates/engine/src/runtime.rs
-@@ -73,4 +73,9 @@ pub trait Game {
+@@ -72,6 +72,11 @@ pub trait Game {
+     fn picture(&self) -> Picture<'_> {
          Picture::default()
      }
 +    /// See `Application::gpu_renderer`.
@@ -302,7 +340,9 @@ index 56d801c..00c3fc6 100644
 +    }
      /// Return the cursor to display in the game window on Windows and macOS.
      fn cursor(&self) -> Cursor {
-@@ -493,4 +498,8 @@ impl<G: Game> Application for Runtime<G> {
+         Cursor::Arrow
+@@ -492,6 +497,10 @@ impl<G: Game> Application for Runtime<G> {
+     fn render_resolution(&self) -> Option<(u32, u32)> {
          self.game.render_resolution()
      }
 +    #[cfg(all(feature = "host", any(windows, target_os = "macos")))]
@@ -311,11 +351,25 @@ index 56d801c..00c3fc6 100644
 +    }
      fn picture(&self) -> Picture<'_> {
          if !self.rendering {
+             return Picture::default();
+diff --git a/crates/engine/src/ui.rs b/crates/engine/src/ui.rs
+index 56a614c..6973096 100644
+--- a/crates/engine/src/ui.rs
++++ b/crates/engine/src/ui.rs
+@@ -513,7 +513,7 @@ impl Ui {
+     /// logical units can differ from the native display's units.
+     pub fn input(&mut self, event: UiInput) -> Option<u32> {
+         match event {
+-            UiInput::Resize { .. } | UiInput::Look { .. } => {}
++            UiInput::Resize { .. } | UiInput::Look { .. } | UiInput::Wheel { .. } => {}
+             UiInput::Navigate(dir) => self.navigate(dir),
+             UiInput::Activate => return self.focus,
+             UiInput::Cancel => {
 diff --git a/crates/engine/src/windows_gpu.rs b/crates/engine/src/windows_gpu.rs
 index c7e5e7b..2a47a67 100644
 --- a/crates/engine/src/windows_gpu.rs
 +++ b/crates/engine/src/windows_gpu.rs
-@@ -1,9 +1,19 @@
+@@ -1,10 +1,20 @@
 +use crate::gpu::{GpuFrame, SharedGpuRenderer};
  use crate::host::FrameSample;
 -#[cfg(feature = "3d")]
@@ -337,19 +391,25 @@ index c7e5e7b..2a47a67 100644
 +type SurfaceHandle = core::ptr::NonNull<c_void>;
  use std::sync::{
      atomic::{AtomicU8, Ordering},
-@@ -16,4 +26,5 @@ std::thread_local! {
+     Arc, Mutex,
+@@ -15,6 +25,7 @@ std::thread_local! {
+     static ACTIVE_BACKEND: Cell<Option<&'static str>> = const { Cell::new(None) };
  }
  
 +#[cfg(windows)]
  pub(crate) fn active_backend() -> Option<&'static str> {
      ACTIVE_BACKEND.get()
-@@ -24,4 +35,5 @@ pub(crate) fn reset_backend() {
+ }
+@@ -23,6 +34,7 @@ pub(crate) fn reset_backend() {
+     ACTIVE_BACKEND.set(None);
  }
  
 +#[cfg(windows)]
  #[link(name = "kernel32")]
  unsafe extern "system" {
-@@ -70,5 +82,7 @@ fn blit_unorm(input: VertexOutput) -> @location(0) vec4<f32> {
+     fn GetModuleHandleW(module_name: *const u16) -> *mut c_void;
+@@ -69,7 +81,9 @@ fn blit_unorm(input: VertexOutput) -> @location(0) vec4<f32> {
+ #[derive(Clone, Copy, PartialEq, Eq)]
  pub(crate) enum Backend {
      Auto,
 +    #[cfg(windows)]
@@ -357,7 +417,9 @@ index c7e5e7b..2a47a67 100644
 +    #[cfg(windows)]
      Direct3d12,
  }
-@@ -115,7 +129,10 @@ struct GpuTimings {
+ 
+@@ -114,9 +128,12 @@ struct GpuTimings {
+ }
  
  pub(crate) struct WindowsGpu {
 -    surface: wgpu::Surface<'static>,
@@ -370,20 +432,26 @@ index c7e5e7b..2a47a67 100644
 +    hook: Option<SharedGpuRenderer>,
      device: wgpu::Device,
      queue: wgpu::Queue,
-@@ -125,5 +142,5 @@ pub(crate) struct WindowsGpu {
+     config: wgpu::SurfaceConfiguration,
+@@ -124,7 +141,7 @@ pub(crate) struct WindowsGpu {
+     display: DisplayPipelines,
      target: Option<ColorImage>,
      overlay: Option<ColorImage>,
 -    #[cfg(feature = "3d")]
 +    #[cfg(all(windows, feature = "3d"))]
      world: WorldRenderer,
      timings: Option<GpuTimings>,
-@@ -134,4 +151,5 @@ impl WindowsGpu {
+     error: Arc<Mutex<Option<String>>>,
+@@ -133,6 +150,7 @@ pub(crate) struct WindowsGpu {
+ impl WindowsGpu {
      /// The HWND must have been created by this module's executable and must remain
      /// valid on the calling thread until this renderer is dropped.
 +    #[cfg(windows)]
      pub(crate) unsafe fn new(hwnd: *mut c_void, backend: Backend) -> Result<Self, String> {
          reset_backend();
-@@ -143,10 +161,31 @@ impl WindowsGpu {
+         let hwnd = NonZeroIsize::new(hwnd as isize).ok_or("invalid window handle")?;
+@@ -142,12 +160,33 @@ impl WindowsGpu {
+         if window.hinstance.is_none() {
              return Err("could not obtain the Windows instance handle".into());
          }
 +        unsafe { Self::open_backend(Some(window), backend) }
@@ -415,7 +483,9 @@ index c7e5e7b..2a47a67 100644
 +            #[cfg(windows)]
              Backend::Auto => match unsafe { Self::open(window, wgpu::Backends::DX12) } {
                  Ok(gpu) => Ok(gpu),
-@@ -157,53 +196,84 @@ impl WindowsGpu {
+                 Err(dx12_error) => {
+@@ -156,55 +195,86 @@ impl WindowsGpu {
+                     })
                  }
              },
 +            #[cfg(target_os = "macos")]
@@ -528,35 +598,45 @@ index c7e5e7b..2a47a67 100644
 +        }
          let error = Arc::new(Mutex::new(None));
          let uncaptured = Arc::clone(&error);
-@@ -224,5 +294,5 @@ impl WindowsGpu {
+         device.on_uncaptured_error(Arc::new(move |failure: wgpu::Error| {
+@@ -223,7 +293,7 @@ impl WindowsGpu {
+         });
  
          let display = DisplayPipelines::new(&device, config.format);
 -        #[cfg(feature = "3d")]
 +        #[cfg(all(windows, feature = "3d"))]
          let world = WorldRenderer::new(&device, &queue, FRAME_FORMAT);
          let period_ns = f64::from(queue.get_timestamp_period());
-@@ -249,4 +319,6 @@ impl WindowsGpu {
+         let timings = if can_timestamp && period_ns.is_finite() && period_ns > 0.0 {
+@@ -248,6 +318,8 @@ impl WindowsGpu {
+             surface,
              instance,
              window,
 +            adapter,
 +            hook,
              device,
              queue,
-@@ -256,5 +328,5 @@ impl WindowsGpu {
+             config,
+@@ -255,7 +327,7 @@ impl WindowsGpu {
+             display,
              target: None,
              overlay: None,
 -            #[cfg(feature = "3d")]
 +            #[cfg(all(windows, feature = "3d"))]
              world,
              timings,
-@@ -267,5 +339,5 @@ impl WindowsGpu {
+             error,
+@@ -266,7 +338,7 @@ impl WindowsGpu {
+         &mut self,
          overlay: Option<(&[u8], u32, u32)>,
          clear_rgb: [f32; 3],
 -        #[cfg(feature = "3d")] scene: Option<&WorldFrame<'_>>,
 +        #[cfg(all(windows, feature = "3d"))] scene: Option<&WorldFrame<'_>>,
          extent: FrameExtent,
          frame_index: u64,
-@@ -288,37 +360,5 @@ impl WindowsGpu {
+     ) -> Result<(), String> {
+@@ -287,39 +359,7 @@ impl WindowsGpu {
+                 "frame or window dimensions exceed the graphics device limit of {max_size}"
              ));
          }
 -        if self.needs_configure
@@ -595,14 +675,18 @@ index c7e5e7b..2a47a67 100644
 +        let surface_frame = self.acquire([window_width, window_height])?;
  
          let target = color_image(
-@@ -337,5 +377,5 @@ impl WindowsGpu {
+             &mut self.target,
+@@ -336,7 +376,7 @@ impl WindowsGpu {
+             .as_mut()
              .and_then(|timings| timings.begin(&mut encoder));
  
 -        #[cfg(feature = "3d")]
 +        #[cfg(all(windows, feature = "3d"))]
          let has_world = if let Some(world) = scene {
              self.world.draw(
-@@ -351,7 +391,30 @@ impl WindowsGpu {
+                 &self.device,
+@@ -350,9 +390,32 @@ impl WindowsGpu {
+         } else {
              false
          };
 -        #[cfg(not(feature = "3d"))]
@@ -634,7 +718,9 @@ index c7e5e7b..2a47a67 100644
 +
          if let Some((rgba, overlay_width, overlay_height)) = overlay {
              if overlay_width == 0
-@@ -424,7 +487,58 @@ impl WindowsGpu {
+                 || overlay_height == 0
+@@ -423,9 +486,60 @@ impl WindowsGpu {
+         if let Some(frame) = surface_frame {
              self.queue.present(frame);
          }
 +        // Offscreen there is no vsync to bound the queue or a per-frame
@@ -693,7 +779,9 @@ index c7e5e7b..2a47a67 100644
 +
      pub(crate) fn capture_rgba(&self) -> Result<Vec<u8>, String> {
          self.check_error()?;
-@@ -730,4 +844,18 @@ fn color_image<'a>(
+         let target = self
+@@ -729,6 +843,20 @@ fn color_image<'a>(
+     image.as_ref().unwrap()
  }
  
 +#[cfg(target_os = "macos")]
@@ -712,11 +800,13 @@ index c7e5e7b..2a47a67 100644
 +#[cfg(windows)]
  unsafe fn create_surface(
      instance: &wgpu::Instance,
+     window: Win32WindowHandle,
 diff --git a/crates/engine/src/windows_render.rs b/crates/engine/src/windows_render.rs
 index 3a15435..73b9050 100644
 --- a/crates/engine/src/windows_render.rs
 +++ b/crates/engine/src/windows_render.rs
-@@ -33,8 +33,10 @@ impl Renderer {
+@@ -32,10 +32,12 @@ impl Renderer {
+             Err(env::VarError::NotPresent) => Backend::Auto,
              Err(error) => return Err(error.to_string()),
          };
 -        let gpu = if hwnd.is_null() {
@@ -730,11 +820,28 @@ index 3a15435..73b9050 100644
 +            None
          };
          let mut rgba = Vec::new();
+         if gpu.is_none() {
+diff --git a/include/engine_host.h b/include/engine_host.h
+index d7f1d3c..697abd6 100644
+--- a/include/engine_host.h
++++ b/include/engine_host.h
+@@ -25,7 +25,9 @@ enum EngineUiEvent {
+     ENGINE_UI_LEFT, ENGINE_UI_RIGHT, ENGINE_UI_UPWARD, ENGINE_UI_DOWNWARD,
+     ENGINE_UI_ACTIVATE, ENGINE_UI_RESIZE,
+     /* Signed 16-bit relative motion in points, x low and y (down) high. */
+-    ENGINE_UI_LOOK
++    ENGINE_UI_LOOK,
++    /* Signed 16-bit scroll in points, x low and y (positive scrolls down) high. */
++    ENGINE_UI_WHEEL
+ };
+ /* Opt-in physical input. Key codes are USB HID keyboard-page usages.
+    For pad events the device ID is in bits 8..15 (2 through 5).
 diff --git a/platform/macos/engine_host.m b/platform/macos/engine_host.m
-index d148eae..98bfc4c 100644
+index d148eae..a299f68 100644
 --- a/platform/macos/engine_host.m
 +++ b/platform/macos/engine_host.m
-@@ -86,4 +86,14 @@ static uint32_t ui_extent(NSSize size) {
+@@ -85,6 +85,16 @@ static uint32_t ui_extent(NSSize size) {
+     return w | (h << 16);
  }
  
 +// A game-owned wgpu renderer installed by the Rust side. NULL keeps MacRenderer.
@@ -749,7 +856,9 @@ index d148eae..98bfc4c 100644
 +
  static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options, EngineStats *stats,
                               MacRenderer *renderer, MacTiming *cpu, MacClock clock,
-@@ -110,5 +120,8 @@ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options,
+                              NSString *png, NSString *pfm) {
+@@ -109,13 +119,18 @@ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options,
+                                          initial ? 1 : 0, 1, &frame);
              uint64_t updateNS = sample ? mac_now_ns(clock) - start : 0;
              if (result <= 0) return result;
 -            if (![renderer submitFrame:&frame drawable:nil width:options->width height:options->height
@@ -759,7 +868,7 @@ index d148eae..98bfc4c 100644
 +            } else if (![renderer submitFrame:&frame drawable:nil width:options->width height:options->height
                              keepCapture:YES outputMode:stats->output_mode headroom:stats->headroom
                                   options:options index:stats->frames]) return HostRenderError;
-@@ -116,5 +129,7 @@ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options,
+             record_frame(stats, sample, cpu, wall, &previous, mac_now_ns(clock) - start,
                           start - wall, updateNS);
              if ((png || pfm) && options->capture_frame_plus_one == stats->frames) {
 -                if (![renderer writePNG:png pfm:pfm peak:&stats->peak_linear]) return HostCaptureError;
@@ -768,13 +877,41 @@ index d148eae..98bfc4c 100644
 +                } else if (![renderer writePNG:png pfm:pfm peak:&stats->peak_linear]) return HostCaptureError;
              }
              if (app->mix) {
-@@ -879,4 +894,5 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+                 uint32_t frames = OffscreenAudioFrames;
+@@ -462,7 +477,23 @@ static int keypad_action(unsigned short code) {
+     [self pushAction:ENGINE_UI_LOOK pressed:(uint16_t)x | ((uint32_t)(uint16_t)y << 16) time:mac_now_ns(_clock)];
+ }
+ 
++- (void)pushWheel:(NSEvent *)event {
++    // Points, down positive. A wheel without precise deltas reports lines.
++    int y = (int)lround(-event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 40));
++    if (_eventCount && _events[_eventCount - 1].action == ENGINE_UI_WHEEL)
++        y += (int16_t)(_events[--_eventCount].pressed >> 16);
++    y = MAX(-32767, MIN(32767, y));
++    if (y)
++        [self pushAction:ENGINE_UI_WHEEL pressed:(uint32_t)(uint16_t)y << 16 time:mac_now_ns(_clock)];
++}
++
+ - (void)handleMouse:(NSEvent *)event {
++    if (event.type == NSEventTypeScrollWheel) {
++        BOOL captured = (_options->keypad & ENGINE_KEYPAD_LOOK) && _captured;
++        if (!_suspended && event.window == _window && _options->ui && !captured)
++            [self pushWheel:event];
++        return;
++    }
+     if ((_options->keypad & ENGINE_KEYPAD_PHYSICAL) && !_suspended && event.window == _window &&
+         _window.isKeyWindow) {
+         NSEventType type = event.type;
+@@ -878,6 +909,7 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+         if (!_suspended && !_quitRequested) [_audio mixSilentlyThrough:wall];
          uint64_t waitNS = 0;
          id<CAMetalDrawable> drawable = nil;
 +        CGSize hookSize = CGSizeZero;
          if (!_suspended && !_quitRequested) {
              uint64_t waitStart = mac_now_ns(_clock);
-@@ -892,9 +908,13 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+             BOOL ready = [_renderer readyWaiting:NO options:_options];
+@@ -891,11 +923,15 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+                 NSSize size = [_view convertSizeToBacking:_view.bounds.size];
                  if (size.width >= 1 && size.height >= 1 && size.width <= 16384 && size.height <= 16384) {
                      CGSize pixelSize = CGSizeMake(round(size.width), round(size.height));
 -                    if (!CGSizeEqualToSize(_layer.drawableSize, pixelSize)) _layer.drawableSize = pixelSize;
@@ -793,7 +930,9 @@ index d148eae..98bfc4c 100644
 +                    }
                  }
              }
-@@ -908,9 +928,10 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+         }
+@@ -907,11 +943,12 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+         [self updatePointerCapture];
          uint32_t count = _eventCount;
          _eventCount = 0;
 -        EngineSample *sample = drawable ? mac_sample(_options, _stats->frames) : NULL;
@@ -806,7 +945,9 @@ index d148eae..98bfc4c 100644
 +        int32_t result = _app->update(_app->game, start, _events, count, presenting, &frame);
          cursorUpdateView = previousCursorView;
          uint64_t updateNS = sample ? mac_now_ns(_clock) - start : 0;
-@@ -927,7 +948,15 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+         if (result <= 0 || _quitRequested) {
+@@ -926,9 +963,17 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+                 return;
              }
          }
 -        if (!drawable) return;
@@ -824,7 +965,18 @@ index d148eae..98bfc4c 100644
 +        } else if (![_renderer submitFrame:&frame drawable:drawable
                                width:renderSize.width ? (NSUInteger)renderSize.width : drawable.texture.width
                               height:renderSize.height ? (NSUInteger)renderSize.height : drawable.texture.height
-@@ -1170,6 +1199,9 @@ int32_t engine_host_run_with_resolution(const EngineApp *app, const EngineOption
+                         keepCapture:_hasCapture
+@@ -996,7 +1041,7 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+     if (_options->ui) {
+         _window.acceptsMouseMovedEvents = YES;
+         mask |= NSEventMaskMouseMoved | NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged |
+-                NSEventMaskLeftMouseUp;
++                NSEventMaskLeftMouseUp | NSEventMaskScrollWheel;
+         [_view addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+             options:NSTrackingMouseEnteredAndExited | NSTrackingInVisibleRect | NSTrackingActiveInKeyWindow
+             owner:self userInfo:nil]];
+@@ -1169,8 +1214,11 @@ int32_t engine_host_run_with_resolution(const EngineApp *app, const EngineOption
+         if (!result && (png || pfm)) {
              if (options->offscreen == 1 && options->capture_frame_plus_one) {
                  if (stats->frames < options->capture_frame_plus_one) result = HostCaptureError;
 +            } else if (gpuHook) {
@@ -834,3 +986,34 @@ index d148eae..98bfc4c 100644
 +        if (gpuHook) gpuHook->drop();
          mac_timing_percentiles(&cpu, &stats->cpu_p95_ns, &stats->cpu_p99_ns);
          mac_timing_percentiles(&gpu, &stats->gpu_p95_ns, &stats->gpu_p99_ns);
+         stats->gpu_bytes = renderer.peakGPUBytes;
+diff --git a/platform/windows/engine_host.c b/platform/windows/engine_host.c
+index 927848d..4ffb70c 100644
+--- a/platform/windows/engine_host.c
++++ b/platform/windows/engine_host.c
+@@ -179,7 +179,7 @@ static BOOL queue(WindowsHost *host, uint32_t action, uint32_t value, uint64_t t
+             *last = (EngineEvent){time, action, value};
+             return TRUE;
+         }
+-        if (action == ENGINE_UI_LOOK) {
++        if (action == ENGINE_UI_LOOK || action == ENGINE_UI_WHEEL) {
+             int32_t x = signed_motion(last->pressed) + signed_motion(value);
+             int32_t y = signed_motion(last->pressed >> 16) + signed_motion(value >> 16);
+             *last = (EngineEvent){time, action, signed_axis(x) | ((uint32_t)signed_axis(y) << 16)};
+@@ -710,6 +710,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
+             return 0;
+         }
+         break;
++    case WM_MOUSEWHEEL:
++        if (host->background || host->suspended || host->looking || !host->options->ui) break;
++        {
++            // One notch (WHEEL_DELTA) is 100 points; away from the user scrolls up.
++            int points = -GET_WHEEL_DELTA_WPARAM(key) * 100 / WHEEL_DELTA;
++            if (points)
++                queue(host, ENGINE_UI_WHEEL, (uint32_t)(uint16_t)signed_axis(points) << 16,
++                      message_time());
++        }
++        return 0;
+     case WM_MOUSELEAVE:
+         if (!host->mouse_down) cancel_mouse(host);
+         else host->mouse_inside = FALSE;

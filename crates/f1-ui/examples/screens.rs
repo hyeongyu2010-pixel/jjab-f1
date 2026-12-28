@@ -112,8 +112,11 @@ struct Built {
     terrain: Arc<Terrain>,
 }
 
+#[allow(clippy::field_reassign_with_default)]
 fn world(b: &Built, two: bool, seconds: f32, ui: &mut Ui) -> World {
     let mut o = WorldOptions::default();
+    o.tyre_sim = ui.settings.tyre_sim;
+    o.warmup_lap = ui.settings.warmup_lap;
     if two {
         o.p2 = Some(SecondPlayer {
             car: o.car,
@@ -170,7 +173,7 @@ fn main() -> Result<(), String> {
     ui.devices.resize(Vec2::new(size[0] as f32, size[1] as f32));
     let names = [
         "car", "track", "driver", "race", "online", "graphics", "keys", "pause", "results",
-        "records", "cheat", "loading", "hud", "split", "bigmap", "lights",
+        "records", "cheat", "loading", "hud", "split", "bigmap", "lights", "warmup",
     ];
     for name in names {
         if only.is_some_and(|o| o != name) {
@@ -185,10 +188,12 @@ fn main() -> Result<(), String> {
             _ => Tab::Car,
         };
         ui.settings.two.on = name == "split";
+        ui.settings.warmup_lap = name == "warmup";
         let w = match name {
             "hud" | "pause" | "results" | "bigmap" => Some(world(&built, false, 16., &mut ui)),
             "split" => Some(world(&built, true, 12., &mut ui)),
             "lights" => Some(world(&built, false, 4., &mut ui)),
+            "warmup" => Some(world(&built, false, 12., &mut ui)),
             _ => None,
         };
         match name {

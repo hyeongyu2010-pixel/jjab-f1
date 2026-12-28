@@ -5,6 +5,7 @@ pub mod state;
 
 use crate::paint::*;
 use f1_core::track::Track;
+use f1_core::tyre::TempState;
 use f1_render::{LineCap, LineJoin, PathBuilder, Vec2};
 
 pub use bigmap::BigMap;
@@ -621,10 +622,13 @@ fn dash(p: &mut Painter, state: &HudState, a: Rect, narrow: bool, split: bool) {
 }
 
 /// `dmgMap`: the car from above on a 180x300 canvas.
-fn damage(p: &mut Painter, d: &DamageState, r: Rect) {
+fn damage(p: &mut Painter, d: &DamageState, mut r: Rect) {
     let k = r.w / 180.;
+    // The tyre model needs a column of figures on each side of the car.
+    let side = if d.tyres.is_some() { r.w * 0.36 } else { 0. };
+    r.x -= side;
     let at = |x: f32, y: f32, w: f32, h: f32| rect(r.x + x * k, r.y + y * k, w * k, h * k);
-    p.fill(r, 16. * k, ASPH);
+    p.fill(rect(r.x - side, r.y, r.w + 2. * side, r.h), 16. * k, ASPH);
     let color = |v: f64| {
         if v < 0.04 {
             return rgb(0xe9ecee);
@@ -658,8 +662,15 @@ fn damage(p: &mut Painter, d: &DamageState, r: Rect) {
     for (i, w) in d.wheels.iter().enumerate() {
         let x = if i % 2 == 1 { 136. } else { 20. };
         let y = if w.front { 52. } else { 204. };
+        let sim = d.tyres.map(|t| t[i]);
         let c = if w.lost {
             rgb(0x3a3f43)
+        } else if let Some(t) = sim {
+            match t.state {
+                TempState::Cold => rgb(0x5aa7e8),
+                TempState::Ok => rgb(0x39b75f),
+                TempState::Hot => rgb(0xe0352b),
+            }
         } else if w.temp < 70. {
             rgb(0x5aa7e8)
         } else if w.temp < 118. {
@@ -675,6 +686,30 @@ fn damage(p: &mut Painter, d: &DamageState, r: Rect) {
             0.,
             rgba(0, 0, 0, 0.45),
         );
+        if let Some(t) = sim.filter(|_| !w.lost) {
+            let size = (side * 0.42).clamp(9., 12.);
+            let (x, align) = if i % 2 == 1 {
+                (r.right() + side - 4., Align::Right)
+            } else {
+                (r.x - side + 4., Align::Left)
+            };
+            let y = r.y + y * k + 2.;
+            let worn = if t.wear > 0.6 { rgb(0xe0352b) } else { WHITE };
+            p.text(
+                style(size, 700, WHITE),
+                x,
+                y,
+                align,
+                &format!("{:.0}°", t.temp),
+            );
+            p.text(
+                style(size, 400, worn),
+                x,
+                y + size + 3.,
+                align,
+                &format!("{:.0}%", t.wear * 100.),
+            );
+        }
     }
 }
 

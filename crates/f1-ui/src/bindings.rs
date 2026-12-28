@@ -143,6 +143,7 @@ actions! {
         drift "드리프트 (누르고 있기, 모든 차) · 비행 중 하강 · 견인줄 풀기" Drive ["KeyC", ""] b(1);
         skill "스킬: 비행 (스카이볼트) · 고리 (견인차)" Drive ["KeyZ", ""] b(13);
         aero "날개 열기 (수동)" Drive ["KeyX", ""] b(2);
+        skip_warmup "웜업 바퀴 건너뛰기" Drive ["KeyO", ""] b(11);
     }
     "걷기" {
         fwd "앞으로" Walk ["KeyW", "ArrowUp"] ax(1, 1);

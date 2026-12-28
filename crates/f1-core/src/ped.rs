@@ -460,7 +460,7 @@ impl Ped {
     }
 
     /// 벽 목록 (`wallAt`): 벽까지의 부호 있는 거리와 종류.
-    fn wall_at<G: PedGround>(&self, g: &G) -> [Option<(f64, Wall)>; 3] {
+    pub fn wall_at<G: PedGround>(&self, g: &G) -> [Option<(f64, Wall)>; 3] {
         let o = &self.go;
         let t = g.road();
         let left = o.d > 0.0;
