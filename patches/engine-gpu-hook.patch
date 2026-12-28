@@ -15,10 +15,10 @@ index d538111..4b8eda8 100644
  cc = "1"
 diff --git a/crates/engine/src/gpu.rs b/crates/engine/src/gpu.rs
 new file mode 100644
-index 0000000..d47c3fa
+index 0000000..f230092
 --- /dev/null
 +++ b/crates/engine/src/gpu.rs
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,63 @@
 +//! Optional game-supplied wgpu renderer (Windows and macOS hosts).
 +//! The host owns the device, window and frame target. The renderer draws into
 +//! the target before the overlay is composited, so captures include its output.
@@ -52,6 +52,12 @@ index 0000000..d47c3fa
 +    fn device_created(&mut self) {}
 +    /// Windows only: with the automatic backend, try Vulkan before Direct3D 12.
 +    fn prefer_vulkan(&self) -> bool {
++        false
++    }
++    /// Windows only: let a vsynced present alone pace the window loop, so the
++    /// host does not also wait for its 60 Hz timer. The renderer must accept
++    /// any number of simulation ticks per frame, including none.
++    fn paced_by_vsync(&self) -> bool {
 +        false
 +    }
 +    /// Frames the host may queue ahead of the display.
@@ -374,7 +380,7 @@ index 56a614c..6973096 100644
              UiInput::Activate => return self.focus,
              UiInput::Cancel => {
 diff --git a/crates/engine/src/windows_gpu.rs b/crates/engine/src/windows_gpu.rs
-index c7e5e7b..eb94ce7 100644
+index c7e5e7b..a37b694 100644
 --- a/crates/engine/src/windows_gpu.rs
 +++ b/crates/engine/src/windows_gpu.rs
 @@ -1,10 +1,20 @@
@@ -441,7 +447,7 @@ index c7e5e7b..eb94ce7 100644
      device: wgpu::Device,
      queue: wgpu::Queue,
      config: wgpu::SurfaceConfiguration,
-@@ -124,7 +141,7 @@ pub(crate) struct WindowsGpu {
+@@ -124,15 +141,85 @@ pub(crate) struct WindowsGpu {
      display: DisplayPipelines,
      target: Option<ColorImage>,
      overlay: Option<ColorImage>,
@@ -450,7 +456,77 @@ index c7e5e7b..eb94ce7 100644
      world: WorldRenderer,
      timings: Option<GpuTimings>,
      error: Arc<Mutex<Option<String>>>,
-@@ -133,6 +150,7 @@ pub(crate) struct WindowsGpu {
++    /// The last `present` waited on the display.
++    paced: bool,
++    #[cfg(windows)]
++    halving: Halving,
++    /// When the last wait for the compositor ended.
++    #[cfg(windows)]
++    waited: Option<std::time::Instant>,
++}
++
++/// Some drivers deliver a windowed Fifo swapchain only every second refresh.
++/// Seen over a window of frames: most arrive two or more refreshes apart while
++/// the work of each is over well before the next one comes.
++#[cfg(windows)]
++#[derive(Default)]
++struct Halving {
++    last: Option<std::time::Instant>,
++    frames: u32,
++    held: u32,
++    /// The pattern was seen and Fifo abandoned.
++    switched: bool,
++}
++
++#[cfg(windows)]
++impl Halving {
++    const WINDOW: u32 = 120;
++
++    /// Times in seconds; true once a full window shows the pattern.
++    fn observe(&mut self, interval: f64, work: f64, refresh: f64) -> bool {
++        self.frames += 1;
++        self.held += u32::from(interval > 1.6 * refresh && work < 0.8 * interval);
++        if self.frames < Self::WINDOW {
++            return false;
++        }
++        let halved = self.held * 4 >= self.frames * 3;
++        (self.frames, self.held) = (0, 0);
++        halved
++    }
++}
++
++#[cfg(windows)]
++#[link(name = "dwmapi")]
++unsafe extern "system" {
++    fn DwmFlush() -> i32;
++}
++
++#[cfg(windows)]
++#[link(name = "user32")]
++unsafe extern "system" {
++    fn GetDC(window: isize) -> isize;
++    fn ReleaseDC(window: isize, context: isize) -> i32;
++}
++
++#[cfg(windows)]
++#[link(name = "gdi32")]
++unsafe extern "system" {
++    fn GetDeviceCaps(context: isize, index: i32) -> i32;
++}
++
++/// Seconds per refresh of the display showing `window`.
++#[cfg(windows)]
++fn refresh_period(window: isize) -> f64 {
++    const VREFRESH: i32 = 116;
++    let hz = unsafe {
++        let context = GetDC(window);
++        let hz = GetDeviceCaps(context, VREFRESH);
++        ReleaseDC(window, context);
++        hz
++    };
++    1. / f64::from(if hz > 1 { hz } else { 60 })
+ }
+ 
  impl WindowsGpu {
      /// The HWND must have been created by this module's executable and must remain
      /// valid on the calling thread until this renderer is dropped.
@@ -458,13 +534,13 @@ index c7e5e7b..eb94ce7 100644
      pub(crate) unsafe fn new(hwnd: *mut c_void, backend: Backend) -> Result<Self, String> {
          reset_backend();
          let hwnd = NonZeroIsize::new(hwnd as isize).ok_or("invalid window handle")?;
-@@ -142,69 +160,134 @@ impl WindowsGpu {
+@@ -142,69 +229,145 @@ impl WindowsGpu {
          if window.hinstance.is_none() {
              return Err("could not obtain the Windows instance handle".into());
          }
 +        unsafe { Self::open_backend(Some(window), backend) }
 +    }
-+
+ 
 +    /// The layer must outlive this renderer and be used from this thread.
 +    #[cfg(target_os = "macos")]
 +    pub(crate) unsafe fn new(layer: *mut c_void, backend: Backend) -> Result<Self, String> {
@@ -476,7 +552,7 @@ index c7e5e7b..eb94ce7 100644
 +        // SAFETY: no surface is created.
 +        unsafe { Self::open_backend(None, backend) }
 +    }
- 
++
 +    unsafe fn open_backend(
 +        window: Option<SurfaceHandle>,
 +        backend: Backend,
@@ -589,7 +665,18 @@ index c7e5e7b..eb94ce7 100644
 -
 +                .copied()
 +                .ok_or("the adapter has no compatible SDR surface format")?;
-+            config.present_mode = wgpu::PresentMode::Fifo;
++            // A game that lets the display pace it takes Mailbox when offered:
++            // no tearing, and `present` waits for the composition itself.
++            let game = crate::gpu::current().is_some_and(|hook| hook.borrow().paced_by_vsync());
++            config.present_mode = if game
++                && capabilities
++                    .present_modes
++                    .contains(&wgpu::PresentMode::Mailbox)
++            {
++                wgpu::PresentMode::Mailbox
++            } else {
++                wgpu::PresentMode::Fifo
++            };
 +        }
 +        let hook = crate::gpu::current();
 +        if let Some(hook) = &hook {
@@ -628,7 +715,7 @@ index c7e5e7b..eb94ce7 100644
          let error = Arc::new(Mutex::new(None));
          let uncaptured = Arc::clone(&error);
          device.on_uncaptured_error(Arc::new(move |failure: wgpu::Error| {
-@@ -223,7 +306,7 @@ impl WindowsGpu {
+@@ -223,7 +386,7 @@ impl WindowsGpu {
          });
  
          let display = DisplayPipelines::new(&device, config.format);
@@ -637,7 +724,15 @@ index c7e5e7b..eb94ce7 100644
          let world = WorldRenderer::new(&device, &queue, FRAME_FORMAT);
          let period_ns = f64::from(queue.get_timestamp_period());
          let timings = if can_timestamp && period_ns.is_finite() && period_ns > 0.0 {
-@@ -248,6 +331,8 @@ impl WindowsGpu {
+@@ -245,9 +408,16 @@ impl WindowsGpu {
+         });
+ 
+         Ok(Self {
++            paced: false,
++            #[cfg(windows)]
++            halving: Halving::default(),
++            #[cfg(windows)]
++            waited: None,
              surface,
              instance,
              window,
@@ -646,7 +741,7 @@ index c7e5e7b..eb94ce7 100644
              device,
              queue,
              config,
-@@ -255,7 +340,7 @@ impl WindowsGpu {
+@@ -255,7 +425,7 @@ impl WindowsGpu {
              display,
              target: None,
              overlay: None,
@@ -655,7 +750,7 @@ index c7e5e7b..eb94ce7 100644
              world,
              timings,
              error,
-@@ -266,7 +351,7 @@ impl WindowsGpu {
+@@ -266,11 +436,12 @@ impl WindowsGpu {
          &mut self,
          overlay: Option<(&[u8], u32, u32)>,
          clear_rgb: [f32; 3],
@@ -664,7 +759,12 @@ index c7e5e7b..eb94ce7 100644
          extent: FrameExtent,
          frame_index: u64,
      ) -> Result<(), String> {
-@@ -287,39 +372,7 @@ impl WindowsGpu {
+         self.check_error()?;
++        self.paced = false;
+         let [width, height] = extent.render;
+         let [window_width, window_height] = extent.client;
+         if window_width == 0 || window_height == 0 {
+@@ -287,39 +458,7 @@ impl WindowsGpu {
                  "frame or window dimensions exceed the graphics device limit of {max_size}"
              ));
          }
@@ -705,7 +805,7 @@ index c7e5e7b..eb94ce7 100644
  
          let target = color_image(
              &mut self.target,
-@@ -336,7 +389,7 @@ impl WindowsGpu {
+@@ -336,7 +475,7 @@ impl WindowsGpu {
              .as_mut()
              .and_then(|timings| timings.begin(&mut encoder));
  
@@ -714,7 +814,7 @@ index c7e5e7b..eb94ce7 100644
          let has_world = if let Some(world) = scene {
              self.world.draw(
                  &self.device,
-@@ -350,9 +403,32 @@ impl WindowsGpu {
+@@ -350,9 +489,32 @@ impl WindowsGpu {
          } else {
              false
          };
@@ -748,10 +848,31 @@ index c7e5e7b..eb94ce7 100644
          if let Some((rgba, overlay_width, overlay_height)) = overlay {
              if overlay_width == 0
                  || overlay_height == 0
-@@ -423,9 +499,60 @@ impl WindowsGpu {
+@@ -413,6 +575,8 @@ impl WindowsGpu {
+         if let Some((timings, slot)) = self.timings.as_ref().zip(timing_slot) {
+             timings.end(&mut encoder, slot);
+         }
++        #[cfg(windows)]
++        let submitted = std::time::Instant::now();
+         if self.queue.submit([encoder.finish()]).is_none() {
+             self.check_error()?;
+             return Err("could not submit a graphics frame".into());
+@@ -422,10 +586,133 @@ impl WindowsGpu {
+         }
          if let Some(frame) = surface_frame {
              self.queue.present(frame);
-         }
++            if self
++                .hook
++                .as_ref()
++                .is_some_and(|hook| hook.borrow().paced_by_vsync())
++            {
++                #[cfg(windows)]
++                let cpu = submitted.elapsed();
++                #[cfg(not(windows))]
++                let cpu = std::time::Duration::ZERO;
++                self.paced = self.pace(cpu);
++            }
++        }
 +        // Offscreen there is no vsync to bound the queue or a per-frame
 +        // collection from the host, so finish each frame here.
 +        if self.surface.is_none() {
@@ -759,7 +880,7 @@ index c7e5e7b..eb94ce7 100644
 +            if let Some(timings) = &mut self.timings {
 +                timings.collect(&self.device, &mut []);
 +            }
-+        }
+         }
          self.check_error()
      }
  
@@ -767,7 +888,15 @@ index c7e5e7b..eb94ce7 100644
 +        if self.surface.is_none() {
 +            return Ok(None);
 +        }
-+        if self.needs_configure || [self.config.width, self.config.height] != size {
++        let resized = [self.config.width, self.config.height] != size;
++        // Another size may be another presentation path (borderless fullscreen
++        // flips directly, where Immediate would tear): try Fifo again.
++        #[cfg(windows)]
++        if resized && self.halving.switched {
++            self.config.present_mode = wgpu::PresentMode::Fifo;
++            self.halving = Halving::default();
++        }
++        if self.needs_configure || resized {
 +            [self.config.width, self.config.height] = size;
 +            if let Some(surface) = &self.surface {
 +                surface.configure(&self.device, &self.config);
@@ -806,10 +935,77 @@ index c7e5e7b..eb94ce7 100644
 +        })
 +    }
 +
++    /// Waits for the display where `present` did not, and watches a Fifo
++    /// swapchain for halving. False leaves the host on its timer.
++    #[cfg(windows)]
++    fn pace(&mut self, cpu: std::time::Duration) -> bool {
++        let refresh = refresh_period(self.window.map_or(0, |window| window.hwnd.get()));
++        if self.config.present_mode != wgpu::PresentMode::Fifo {
++            // A frame that already ran past its refresh starts the next one at
++            // once: waiting for the following one would halve the rate.
++            let early = self
++                .waited
++                .is_none_or(|at| at.elapsed().as_secs_f64() < 0.9 * refresh);
++            // SAFETY: takes no arguments; fails when composition is unavailable.
++            let paced = !early || unsafe { DwmFlush() } >= 0;
++            self.waited = Some(std::time::Instant::now());
++            return paced;
++        }
++        let now = std::time::Instant::now();
++        let Some(last) = self.halving.last.replace(now) else {
++            return true;
++        };
++        // Without a GPU time there is no telling a slow frame from a held one.
++        let Some(gpu) = self.timings.as_ref().and_then(GpuTimings::latest) else {
++            return true;
++        };
++        let work = cpu.as_secs_f64().max(gpu as f64 * 1e-9);
++        if self
++            .halving
++            .observe((now - last).as_secs_f64(), work, refresh)
++        {
++            let immediate = self.surface.as_ref().is_some_and(|surface| {
++                let modes = surface.get_capabilities(&self.adapter).present_modes;
++                modes.contains(&wgpu::PresentMode::Immediate)
++            });
++            if immediate {
++                eprintln!("vsync presents every second refresh; pacing from the compositor");
++                self.config.present_mode = wgpu::PresentMode::Immediate;
++                self.needs_configure = true;
++                self.halving.switched = true;
++            }
++        }
++        true
++    }
++
++    #[cfg(not(windows))]
++    fn pace(&mut self, _cpu: std::time::Duration) -> bool {
++        true
++    }
++
++    /// Whether the host may start the next frame without its timer.
++    pub(crate) fn paced(&self) -> bool {
++        self.paced
++    }
++
      pub(crate) fn capture_rgba(&self) -> Result<Vec<u8>, String> {
          self.check_error()?;
          let target = self
-@@ -729,6 +856,20 @@ fn color_image<'a>(
+@@ -569,6 +856,13 @@ impl GpuTimings {
+         }
+     }
+ 
++    #[cfg(windows)]
++    /// The most recently submitted frame's GPU time in nanoseconds.
++    fn latest(&self) -> Option<u64> {
++        let newest = self.history.iter().max_by_key(|&&(frame, _)| frame)?;
++        (newest.1 > 0).then_some(newest.1)
++    }
++
+     fn percentiles(&self, frames: u64) -> [u64; 2] {
+         let oldest = frames.saturating_sub(TIMESTAMP_HISTORY as u64);
+         let mut elapsed: Vec<_> = self
+@@ -729,6 +1023,20 @@ fn color_image<'a>(
      image.as_ref().unwrap()
  }
  
@@ -830,8 +1026,30 @@ index c7e5e7b..eb94ce7 100644
  unsafe fn create_surface(
      instance: &wgpu::Instance,
      window: Win32WindowHandle,
+@@ -817,3 +1125,21 @@ pub(crate) fn linear_color(rgb: [f32; 3]) -> wgpu::Color {
+     });
+     wgpu::Color { r, g, b, a: 1.0 }
+ }
++
++#[cfg(all(test, windows))]
++mod halving_tests {
++    use super::Halving;
++
++    fn run(interval: f64, work: f64) -> bool {
++        let mut halving = Halving::default();
++        (0..Halving::WINDOW).any(|_| halving.observe(interval, work, 1. / 60.))
++    }
++
++    #[test]
++    fn detects_only_light_frames_delivered_late() {
++        assert!(run(0.032, 0.008));
++        assert!(!run(0.0167, 0.008));
++        assert!(!run(0.033, 0.030));
++        assert!(run(0.033, 0.018));
++    }
++}
 diff --git a/crates/engine/src/windows_render.rs b/crates/engine/src/windows_render.rs
-index 3a15435..73b9050 100644
+index 3a15435..8d734d1 100644
 --- a/crates/engine/src/windows_render.rs
 +++ b/crates/engine/src/windows_render.rs
 @@ -32,10 +32,12 @@ impl Renderer {
@@ -850,6 +1068,19 @@ index 3a15435..73b9050 100644
          };
          let mut rgba = Vec::new();
          if gpu.is_none() {
+@@ -443,6 +445,12 @@ unsafe extern "C" fn engine_windows_renderer_draw_at_resolution(
+     }
+ }
+ 
++#[no_mangle]
++unsafe extern "C" fn engine_windows_renderer_paced(renderer: *mut c_void) -> i32 {
++    let gpu = unsafe { renderer.cast::<Renderer>().as_ref() }.and_then(|r| r.gpu.as_ref());
++    i32::from(gpu.is_some_and(WindowsGpu::paced))
++}
++
+ #[no_mangle]
+ unsafe extern "C" fn engine_windows_renderer_timing(
+     renderer: *mut c_void,
 diff --git a/include/engine_host.h b/include/engine_host.h
 index d7f1d3c..697abd6 100644
 --- a/include/engine_host.h
@@ -1017,7 +1248,7 @@ index d148eae..a299f68 100644
          mac_timing_percentiles(&gpu, &stats->gpu_p95_ns, &stats->gpu_p99_ns);
          stats->gpu_bytes = renderer.peakGPUBytes;
 diff --git a/platform/windows/engine_host.c b/platform/windows/engine_host.c
-index 927848d..4ffb70c 100644
+index 927848d..5f7ab17 100644
 --- a/platform/windows/engine_host.c
 +++ b/platform/windows/engine_host.c
 @@ -179,7 +179,7 @@ static BOOL queue(WindowsHost *host, uint32_t action, uint32_t value, uint64_t t
@@ -1046,3 +1277,44 @@ index 927848d..4ffb70c 100644
      case WM_MOUSELEAVE:
          if (!host->mouse_down) cancel_mouse(host);
          else host->mouse_inside = FALSE;
+@@ -857,6 +867,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+             continue;
+         }
+         if (present && !host->background) poll_controller(host);
++        BOOL paced = FALSE;
+         if (present || host->event_count) {
+             if (present)
+                 engine_windows_renderer_timing(renderer, options->samples, stats->profile_count, NULL);
+@@ -883,6 +894,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+                     break;
+                 }
+                 record_frame(host, sample, start, update, windows_now_ns());
++                paced = engine_windows_renderer_paced(renderer) != 0;
+                 if (options->capture_path && options->capture_frame_plus_one == stats->frames &&
+                     engine_windows_renderer_capture(renderer, options->capture_path) < 0) {
+                     status = HOST_CAPTURE;
+@@ -893,7 +905,10 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+         if (present) {
+             // Keep the QPC cadence through short wakeup delays. After a missed
+             // frame's worth of time, resume from now instead of catching up.
+-            deadline = (deadline && now - deadline < frame_ns ? deadline : now) + frame_ns;
++            /* A vsynced present already waited for the display: a second
++             * clock beside it misses refreshes. */
++            deadline = paced ? 0
++                : (deadline && now - deadline < frame_ns ? deadline : now) + frame_ns;
+         } else {
+             deadline = 0;
+             MsgWaitForMultipleObjectsEx(0, NULL, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+diff --git a/platform/windows/renderer.h b/platform/windows/renderer.h
+index 4263610..ba18b00 100644
+--- a/platform/windows/renderer.h
++++ b/platform/windows/renderer.h
+@@ -21,6 +21,8 @@ int32_t engine_windows_renderer_draw_at_resolution(void *renderer, const EngineF
+ void engine_windows_renderer_timing(void *renderer, EngineSample *samples,
+                                     uint32_t sample_count, EngineStats *final_stats);
+ int32_t engine_windows_renderer_capture(void *renderer, const char *path);
++/* Whether the last draw waited on the display, so no timer is needed. */
++int32_t engine_windows_renderer_paced(void *renderer);
+ void engine_windows_renderer_drop(void *renderer);
+ 
+ #endif

@@ -178,6 +178,11 @@ impl GpuRenderer for Hook {
         1
     }
 
+    // The display alone paces the loop; the world has its own fixed step.
+    fn paced_by_vsync(&self) -> bool {
+        true
+    }
+
     // A third less GPU time than Direct3D 12 on the Intel Arc it was timed on.
     fn prefer_vulkan(&self) -> bool {
         true
