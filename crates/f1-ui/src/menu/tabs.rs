@@ -404,6 +404,10 @@ impl Menu {
             };
             let shown = shown.to_string();
             if let Some(v) = g.text_field(p, id("pName"), f, &shown, 10, "나") {
+                // the cheat code typed as a name (`maybeCheat`)
+                if crate::is_cheat(&v) {
+                    self.open_cheat();
+                }
                 ctx.settings.me.name = if v.is_empty() { "나".into() } else { v };
                 changed = Some(0.5);
             }
