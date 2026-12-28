@@ -16,6 +16,9 @@ pub struct Auto {
 impl Auto {
     /// The game's own autopilot takes the wheel once the lights are out.
     pub fn drive(&mut self, world: &mut World) {
+        if world.phase == Phase::Warmup {
+            world.skip_warmup();
+        }
         if !self.started && world.phase == Phase::Race {
             self.started = world.fsd_cmd(1);
         }

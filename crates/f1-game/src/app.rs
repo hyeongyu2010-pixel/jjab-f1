@@ -380,6 +380,8 @@ impl App {
                     Act::tow => {
                         w.call_tow();
                     }
+                    // N during the warm-up lap goes straight to the grid.
+                    Act::again if w.phase == Phase::Warmup => w.skip_warmup(),
                     Act::again if w.broken() != f1_core::world::Broken::No => return true,
                     Act::enter if w.players[n].tr.is_none() => {
                         if drive {
