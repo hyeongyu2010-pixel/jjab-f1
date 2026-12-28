@@ -4,7 +4,8 @@
 //   user[1]  hair.rgb, brow amount (0.7 + brow * 0.6)
 //   user[2]  iris.rgb, 1 when bald
 // Eyes and lids are drawn double sided.
-// Not ported: the sheen lobe (0.25, #ffd9c4) and the warm light wrap.
+// The warm light wrap is exact; the sheen is the sun's lobe only (unshadowed).
+// Not ported: the tint of the indirect diffuse (1.1, 0.97, 0.93).
 
 fn hu_ss(a: f32, b: f32, x: f32) -> f32 {
     let t = clamp((x - a) / (b - a), 0.0, 1.0);
@@ -133,4 +134,21 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
 
     (*s).base = vec4f(c, 1.0);
     (*s).roughness = rough;
+
+    if rough > 0.2 {
+        let n = (*s).normal;
+        // i.world is camera relative
+        let v = normalize(-i.world);
+        let nv = clamp(dot(n, v), 0.0, 1.0);
+        var light = c * vec3f(0.34, 0.09, 0.05) * 0.22 * 1.4 * (1.0 - nv);
+        // Charlie sheen, roughness 0.5: 0.25 * linear #ffd9c4
+        let l = g.sun.xyz;
+        let nl = clamp(dot(n, l), 0.0, 1.0);
+        let nh = clamp(dot(n, normalize(l + v)), 0.0, 1.0);
+        let sin2 = max(1.0 - nh * nh, 0.0078125);
+        let d = 6.0 * sin2 * sin2 / 6.2831853;
+        let vis = 1.0 / (4.0 * max(nl + nv - nl * nv, 0.001));
+        light += vec3f(0.25, 0.1728, 0.138) * d * min(vis, 1.0) * nl * g.sun_color.rgb;
+        (*s).emissive += light;
+    }
 }
