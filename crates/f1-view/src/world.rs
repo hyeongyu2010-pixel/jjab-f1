@@ -36,6 +36,25 @@ pub struct Draw<'a> {
     pub alpha: f64,
 }
 
+/// Where the player's figure stands beside the menu's car (`placeH`).
+pub fn stage_place(car: &Car, track: &Track, terrain: &Terrain) -> Ped {
+    let mut ped = Ped::new();
+    let (x, z) = (-car.d.hw - 0.75, -0.5);
+    let m = &car.r;
+    ped.p = [
+        car.p[0] + m[0] * x + m[2] * z,
+        0.0,
+        car.p[2] + m[6] * x + m[8] * z,
+    ];
+    let mut hint = Loc {
+        i: car.loc.i,
+        ..Default::default()
+    };
+    ped.p[1] = terrain.ground(track, ped.p[0], ped.p[2], 1e3, &mut hint);
+    ped.yaw = m[2].atan2(m[8]) + 0.7;
+    ped
+}
+
 /// Lives as long as the renderer; [`WorldView::clear`] between races.
 pub struct WorldView {
     garage: Garage,
@@ -369,20 +388,7 @@ impl WorldView {
             let v = HumanView::new(&mut self.people, &self.garage, r, look);
             (look.clone(), v)
         });
-        let mut ped = Ped::new();
-        let (x, z) = (-car.d.hw - 0.75, -0.5);
-        let m = &car.r;
-        ped.p = [
-            car.p[0] + m[0] * x + m[2] * z,
-            0.0,
-            car.p[2] + m[6] * x + m[8] * z,
-        ];
-        let mut hint = Loc {
-            i: car.loc.i,
-            ..Default::default()
-        };
-        ped.p[1] = terrain.ground(track, ped.p[0], ped.p[2], 1e3, &mut hint);
-        ped.yaw = m[2].atan2(m[8]) + 0.7;
+        let ped = stage_place(car, track, terrain);
         self.stage_time += dt;
         let head = (self.stage_time * 0.4).sin() * 0.2;
         view.walk(&mut self.people, &ped, [head, 0.0], dt);

@@ -3,9 +3,9 @@
 //! field of view and shake constants are the original's.
 
 use f1_core::jsmath;
-use f1_core::ped::PedState;
+use f1_core::ped::{Ped, PedState};
 use f1_core::physics::Car;
-use f1_core::track::Loc;
+use f1_core::track::{Loc, Track};
 use f1_core::vehicles::VehicleId;
 use f1_core::world::{PlayerMode, World};
 use f1_render::glam::{DVec3, Vec3};
@@ -398,60 +398,130 @@ impl Rig {
     }
 }
 
-/// The menu background (`menuFrame`): a slow look around the standing car.
+/// Which of the menu's three shots is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MenuShot {
+    /// A slow look around the standing car.
+    #[default]
+    Car,
+    /// The player beside the car, close up.
+    Driver,
+    /// A flight along the circuit.
+    Track,
+}
+
+/// What [`MenuRig::update`] looks at.
+pub struct MenuScene<'a> {
+    pub car: &'a Car,
+    pub track: &'a Track,
+    /// The figure beside the car.
+    pub driver: &'a Ped,
+    /// The window in logical pixels.
+    pub size: [f64; 2],
+}
+
+/// The menu background (`menuFrame`).
 #[derive(Default)]
 pub struct MenuRig {
     time: f64,
+    shot: MenuShot,
     eye: Option<(DVec3, DVec3)>,
+    /// The flying eye and the point it follows.
+    fly: Option<(DVec3, DVec3)>,
 }
 
 impl MenuRig {
     pub fn reset(&mut self) {
         self.eye = None;
+        self.fly = None;
     }
 
-    pub fn update(&mut self, car: &Car, orbit: &Orbit, width: f64, dt: f64) -> View {
+    pub fn update(&mut self, shot: MenuShot, s: &MenuScene, orbit: &Orbit, dt: f64) -> View {
         self.time += dt;
-        let narrow = width <= 820.;
-        let r = &car.r;
-        let at = |x: f64, y: f64, z: f64| {
-            DVec3::new(
-                car.p[0] + r[0] * x + r[1] * y + r[2] * z,
-                car.p[1] + r[3] * x + r[4] * y + r[5] * z,
-                car.p[2] + r[6] * x + r[7] * y + r[8] * z,
-            )
-        };
+        let [width, height] = s.size;
+        let (narrow, portrait) = (width <= 820., width < height);
         let k = (self.time * 0.13).sin();
-        let an = 2.5 + k * 0.5 + orbit.yaw;
-        let dist = if car.kind == VehicleId::F1 { 7.6 } else { 6.9 };
-        let mut a = at(an.sin() * -dist, 1.25 + orbit.pitch * 2.2, an.cos() * dist);
-        let mut b = at(0., if narrow { 0.28 } else { -0.12 }, 0.);
-        if narrow {
-            b.y -= 0.9;
-        } else {
-            let f = (b - a).normalize_or_zero();
-            let right = DVec3::new(-f.z, 0., f.x);
-            a -= right * 1.25;
-            b -= right * 1.25;
-        }
-        let cut = self.eye.is_none();
+        let car = s.car;
+        let (a, b, fov, dof) = match shot {
+            MenuShot::Driver => {
+                let p = DVec3::from_array(s.driver.p);
+                let y = s.driver.yaw + orbit.yaw;
+                let turn = y + 0.18 + k * 0.1;
+                let dir = DVec3::new(-turn.sin(), 0., -turn.cos());
+                let side = DVec3::new(dir.z, 0., -dir.x);
+                let head = p.y + 1.58;
+                let mut a = p + dir * (if portrait { 1.7 } else { 1.25 } + 0.5);
+                a.y = head + 0.02 + orbit.pitch * 0.5;
+                let mut b = DVec3::new(p.x, head - 0.1, p.z);
+                if !narrow {
+                    a -= side * 0.2;
+                    b -= side * 0.2;
+                }
+                let dof = [0.016, if portrait { 2.1 } else { 1.65 }];
+                (a, b, 30., Some(dof))
+            }
+            MenuShot::Track => {
+                let t = s.track;
+                let along = (self.time * 26.) % (t.n as f64 * t.ds);
+                let i = t.idx((along / t.ds).round() as i64);
+                let here = t.at(i as f64, 0.);
+                let ahead = t.at(t.idx(i as i64 + (70. / t.ds).round() as i64) as f64, 0.);
+                let want = DVec3::new(here.x, here.y + 14., here.z);
+                let look = DVec3::new(ahead.x, ahead.y + 1., ahead.z);
+                let (from, to) = self.fly.unwrap_or((want + DVec3::new(0., 2., 0.), look));
+                let from = from.lerp(want, (dt * 1.4).min(1.));
+                let to = to.lerp(look, (dt * 1.6).min(1.));
+                self.fly = Some((from, to));
+                (from, to, 56., None)
+            }
+            MenuShot::Car => {
+                let r = &car.r;
+                let at = |x: f64, y: f64, z: f64| {
+                    DVec3::new(
+                        car.p[0] + r[0] * x + r[1] * y + r[2] * z,
+                        car.p[1] + r[3] * x + r[4] * y + r[5] * z,
+                        car.p[2] + r[6] * x + r[7] * y + r[8] * z,
+                    )
+                };
+                let an = 2.5 + k * 0.5 + orbit.yaw;
+                let dist = if car.kind == VehicleId::F1 { 7.6 } else { 6.9 };
+                let mut a = at(an.sin() * -dist, 1.25 + orbit.pitch * 2.2, an.cos() * dist);
+                let mut b = at(0., if narrow { 0.28 } else { -0.12 }, 0.);
+                if narrow {
+                    b.y -= 0.9;
+                } else {
+                    let f = (b - a).normalize_or_zero();
+                    let right = DVec3::new(-f.z, 0., f.x);
+                    a -= right * 1.25;
+                    b -= right * 1.25;
+                }
+                let eye = self.eye.map_or(a, |e| e.0);
+                let focus = eye.distance(DVec3::from_array(car.p)) - 1.4;
+                let dof = [0.0085, focus.max(2.) as f32];
+                (a, b, if narrow { 46. } else { 36. }, Some(dof))
+            }
+        };
+        let cut = self.eye.is_none() || self.shot != shot;
+        self.shot = shot;
         let (p, l) = match self.eye {
-            Some((p, l)) => {
+            Some((p, l)) if !cut => {
                 let q = (dt * 5.).min(1.);
                 (p.lerp(a, q), l.lerp(b, q))
             }
-            None => (a, b),
+            _ => (a, b),
         };
         self.eye = Some((p, l));
-        let focus = p.distance(DVec3::from_array(car.p)) - 1.4;
+        if cut && shot == MenuShot::Track {
+            self.fly = None;
+        }
         View {
             camera: Camera {
                 position: p,
                 target: l,
-                fov: if narrow { 46. } else { 36. },
+                fov,
                 ..Default::default()
             },
-            dof: Some([0.0085, focus.max(2.) as f32]),
+            dof,
             cut,
             ..Default::default()
         }

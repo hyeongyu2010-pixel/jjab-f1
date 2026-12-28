@@ -6,6 +6,7 @@
 //! 1/60 s steps that are due.
 
 mod leaderboard;
+mod menu;
 
 use crate::auto::Auto;
 use crate::camera::{MenuRig, Orbit, Rig};
@@ -838,35 +839,6 @@ impl App {
             effects.step(w, &positions, dt as f32, self.quality.particles);
             effects.draw(&mut r);
         }
-    }
-
-    fn draw_menu(&mut self, dt: f64, drag: Option<Vec2>) {
-        let width = self.ui.devices.size.x;
-        let mut r = self.renderer.borrow_mut();
-        r.split = Split::None;
-        let (Some(scenery), Some(circuit)) = (&mut self.scenery, &self.circuit) else {
-            r.scene = false;
-            return;
-        };
-        let Some(car) = &self.showcase else { return };
-        if let Some(d) = drag {
-            self.menu_orbit.drag(f64::from(d.x), f64::from(d.y));
-        }
-        let view = self
-            .menu_rig
-            .update(car, &self.menu_orbit, f64::from(width), dt);
-        let camera: DVec3 = view.camera.position;
-        r.scene = true;
-        r.views.clear();
-        r.views.push(view);
-        let frame = SceneryFrame {
-            dt: dt as f32,
-            cameras: &[r.views[0].camera],
-            ..Default::default()
-        };
-        scenery.update(&mut r, &circuit.track, &frame);
-        let colors = self.ui.settings.col.clone();
-        self.cars.showcase(&mut r, car, &colors, camera, dt);
     }
 }
 
