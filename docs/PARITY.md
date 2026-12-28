@@ -15,8 +15,16 @@ How it was checked:
   pit service: `cargo test -p f1-core --test world_parity` replays identical
   inputs through both complete worlds (31 scenarios, including an F1 car, a
   road car, a rally car and the flying car).
-- Everything else: reading both sources. Cameras, effects and the HUD were not
-  compared frame by frame. Same-moment captures of both games are still to do.
+- Same-moment captures of both games (tyre simulation off, clear weather, the
+  port driven by `--script`): menu tabs, leaderboard, race start, the six
+  cameras, drift, off-road dust, flight, damage, walking, big map, tow call,
+  split screen, pause and results. Differences found there are fixed; random
+  race starts and AI mean positions and lap times differ between any two runs.
+- Port only, checked by the same scripts: the pointer is released by the big
+  map, Esc, focus loss and getting into a car; restart from the pause and the
+  results screen starts a new grid.
+- Not captured: loading stages, the tow truck close up, a real mouse and
+  gamepad, LAN. Everything not listed rests on reading both sources.
 
 ## Menu and flow
 
@@ -75,7 +83,7 @@ How it was checked:
 | Behaviour | State | Note |
 |---|---|---|
 | Circuit surroundings, start lights, autopilot beacon, guide line | ok | |
-| Smoke, dust, sparks, skid marks, exhaust, nitro, thrusters | ok | by source; not compared frame by frame |
+| Smoke, dust, sparks, skid marks, exhaust, nitro, thrusters | ok | compared in captures; the sky and lighting differ somewhat (renderer) |
 | Debris, detached wheels, damage shading | ok | |
 | Tow truck and its winch cable, ropes, hook marker | ok | |
 | Drivers on foot | ok | |
