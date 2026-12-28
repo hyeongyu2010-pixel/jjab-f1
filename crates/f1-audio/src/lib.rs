@@ -23,9 +23,9 @@ use compressor::Compressor;
 use nodes::{Block, Engine, Layer, OneShot, Source, CURVE_LEN};
 use param::Param;
 use rng::Rng;
-use weather::WeatherSound;
-pub use weather::Weather;
 use wave::Wave;
+pub use weather::Weather;
+use weather::WeatherSound;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 /// Web Audio render quantum. Parameter changes take effect on these boundaries.
