@@ -9,6 +9,7 @@ mod leaderboard;
 mod loading;
 mod menu;
 mod mouse;
+mod script;
 
 use crate::auto::Auto;
 use crate::camera::{MenuRig, Orbit, Rig};
@@ -419,14 +420,8 @@ impl App {
         }
         for &e in events {
             // The runtime sends this when the window loses focus.
-            if e == UiInput::Cancel {
-                let auto = self.auto.is_some();
-                if let State::Race(race) = &self.state {
-                    if !auto {
-                        let online = race.world.net.is_some();
-                        self.ui.pause(online, online && self.lan.host());
-                    }
-                }
+            if e == UiInput::Cancel && self.auto.is_none() {
+                self.focus_lost();
             }
             self.ui.devices.ui(e);
             self.lock_pointer();
@@ -863,6 +858,7 @@ impl App {
 impl Game for App {
     fn tick(&mut self, _: &mut EngineWorld, t: Tick<'_>, audio: &mut AudioControl) -> Flow {
         self.input(t.physical, t.ui);
+        self.run_script();
         let ctrl = self.ui.devices.key("ControlLeft") || self.ui.devices.key("ControlRight");
         self.quit |= ctrl && self.ui.devices.key("KeyQ");
         self.sound.pump(audio);

@@ -12,6 +12,10 @@ pub struct Auto {
     pub stats: Option<String>,
     /// Play over the LAN.
     pub lan: Option<crate::app::lan::Script>,
+    /// Timed input (`--script`); the autopilot then stays off.
+    pub script: Vec<(u32, crate::script::Command)>,
+    /// Ticks since loading, for the script.
+    pub clock: u32,
     started: bool,
 }
 
@@ -21,7 +25,7 @@ impl Auto {
         if world.phase == Phase::Warmup {
             world.skip_warmup();
         }
-        if !self.started && world.phase == Phase::Race {
+        if self.script.is_empty() && !self.started && world.phase == Phase::Race {
             self.started = world.fsd_cmd(1);
         }
     }

@@ -47,7 +47,8 @@ pub fn engine_test() -> std::process::ExitCode {
 
 /// `--auto <track> <vehicle> <mode> [--seconds N] [--capture-at T png]
 /// [--stats json] [--window] [--camera 0-5] [--size W H] [--quality key]
-/// [--ai N] [--split lr|tb]`. A track of `menu` stays on the main menu of the default track.
+/// [--ai N] [--split lr|tb]
+/// [--laps N] [--script file]` (see `script.rs`). A track of `menu` stays on the main menu of the default track.
 pub fn auto(args: &[String]) -> Result<(), String> {
     let (args, lan) = crate::app::lan::Script::parse(args)?;
     let mut it = args.iter();
@@ -76,12 +77,22 @@ pub fn auto(args: &[String]) -> Result<(), String> {
                 capture = Some((at, path));
             }
             "--stats" => auto.stats = Some(value()?.clone()),
+            "--script" => {
+                let path = value()?;
+                let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+                auto.script = crate::script::parse(&text)?;
+                // compared with the original, which has neither
+                settings.tyre_sim = false;
+                settings.weather = "clear".into();
+            }
+            "--laps" => settings.laps = number(value()?)?,
             "--window" => auto.windowed = true,
             "--camera" => auto.camera = number(value()?)? % crate::camera::MODES,
             "--size" => {
                 width = number(value()?)?;
                 height = number(value()?)?;
             }
+            "--weather" => settings.weather = value()?.clone(),
             "--quality" => settings.preset = Some(value()?.clone()),
             "--ai" => settings.n_ai = number(value()?)?,
             "--split" => {

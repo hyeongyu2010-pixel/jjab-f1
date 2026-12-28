@@ -15,6 +15,7 @@ mod effects;
 mod gpu;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod run;
+mod script;
 #[cfg(any(windows, target_os = "macos"))]
 mod setup;
 #[cfg(any(windows, target_os = "macos"))]

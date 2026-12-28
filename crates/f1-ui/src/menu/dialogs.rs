@@ -1,5 +1,5 @@
 //! `#modal`: graphics, key settings, pause, results, cheat and records.
-use super::tabs::{percent, Col};
+use super::tabs::{cell_label, percent, Col};
 use super::*;
 use crate::bindings::{Act, PadSource, GROUPS};
 use crate::input::{code_name, Devices, Press, PAD_B};
@@ -234,7 +234,7 @@ impl Menu {
         let size = g.size;
         g.layer = 1;
         p.fill(rect(0., 0., size.x, size.y), 0., rgba(15, 17, 19, 0.6));
-        let wide = matches!(d, Dialog::Graphics);
+        let wide = matches!(d, Dialog::Graphics | Dialog::Records { .. });
         let w = (size.x - 32.).min(if wide { 860. } else { 680. });
         let max = size.y - 32.;
         let fresh = self.card_h == 0.;
@@ -857,10 +857,11 @@ impl Menu {
         let mut track = track.unwrap_or_else(|| ctx.settings.track.clone());
         let mut car = car;
         let tracks = ctx.tracks;
-        let row = c.take(44.);
+        let row = c.take(65.);
         c.y += 12.;
         let mut cells = row.columns(2, 12.);
         if let Some(cell) = cells.next() {
+            let cell = cell_label(p, cell, "서킷");
             let names: Vec<&str> = tracks.iter().map(|t| t.name).collect();
             let sel = tracks.iter().position(|t| t.id == track).unwrap_or(0);
             if let Some(i) = g.select(p, id("lbT"), cell, &names, sel) {
@@ -868,6 +869,7 @@ impl Menu {
             }
         }
         if let Some(cell) = cells.next() {
+            let cell = cell_label(p, cell, "차");
             let mut names = vec!["모든 차".to_string()];
             names.extend(CARS.iter().map(|&v| car_name(ctx.settings, v)));
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
