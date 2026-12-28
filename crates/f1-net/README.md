@@ -35,7 +35,8 @@ if world.net_warmup_done() { net.warmup_done(); }
 Other calls:
 
 - `set_profile` when the player's name, car or look changes.
-- `set_rules(tyre_sim, warmup)`: the host's extra options, sent to everyone.
+- The warm-up lap and tyre model are part of the room settings (`NetCfg`),?
+  chosen by the host and shown to guests.
 - `loaded()` after building the scene. The start is 900 ms after all are loaded
   (or 45 s; with a warm-up lap, after `warmup_done`, at most 10 minutes).
 - `leave_race()`: back to the lobby; from the host it ends the race for all.

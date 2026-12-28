@@ -364,7 +364,8 @@ impl Ui {
         for (n, a) in pressed {
             match a {
                 Act::pause => {
-                    self.pause(online, false);
+                    let host = self.lan.lobby().is_some_and(|l| l.am_host);
+                    self.pause(online, host);
                     return;
                 }
                 Act::chat => {

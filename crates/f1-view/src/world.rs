@@ -3,6 +3,7 @@
 use crate::cars::{CarLook, CarView, Frame, Garage};
 use crate::people::{DriverLook, HumanView, People};
 use crate::ropes::{RopeAssets, RopeView};
+use f1_core::ped::Ped;
 use f1_core::physics::Car;
 use f1_core::track::Loc;
 use f1_core::world::{Pilot, PlayerMode, World};
@@ -241,11 +242,23 @@ impl WorldView {
     }
 
     fn draw_walkers(&mut self, r: &mut Renderer, world: &World, d: &Draw) {
-        let key = |p: &Pilot| (p.name.clone(), p.no);
+        // AI drivers on foot and, online, the other players on foot.
+        let walking: Vec<((String, u32), &Pilot, &Ped)> = world
+            .npcs
+            .iter()
+            .map(|n| ((n.id.name.clone(), n.id.no), &n.id, &n.ped))
+            .chain(world.net.iter().flat_map(|net| {
+                net.peds.iter().filter(|p| p.on).map(|p| {
+                    // Two players may share a name and number.
+                    let key = (p.id.name.clone(), 1000 + p.peer);
+                    (key, &p.id, &p.ped)
+                })
+            }))
+            .collect();
         let gone: Vec<(String, u32)> = self
             .walkers
             .keys()
-            .filter(|k| !world.npcs.iter().any(|n| key(&n.id) == **k))
+            .filter(|k| !walking.iter().any(|w| w.0 == **k))
             .cloned()
             .collect();
         for k in gone {
@@ -253,8 +266,8 @@ impl WorldView {
                 v.remove(r);
             }
         }
-        for npc in &world.npcs {
-            let at = DVec3::from_array(npc.ped.p);
+        for (k, pilot, ped) in walking {
+            let at = DVec3::from_array(ped.p);
             let near = d.eyes.iter().any(|e| {
                 let off = at - e.camera.position;
                 off.x.hypot(off.z) < PEOPLE_FAR
@@ -262,14 +275,13 @@ impl WorldView {
             if !near {
                 continue;
             }
-            let k = key(&npc.id);
             if !self.walkers.contains_key(&k) {
-                let v = self.figure(r, &npc.id);
+                let v = self.figure(r, pilot);
                 self.walkers.insert(k.clone(), v);
             }
             if let Some(v) = self.walkers.get_mut(&k) {
-                v.helmet_on = npc.ped.helmet;
-                v.walk(&mut self.people, &npc.ped, [0., 0.], d.dt);
+                v.helmet_on = ped.helmet;
+                v.walk(&mut self.people, ped, [0., 0.], d.dt);
                 v.draw(&self.people, r, !0);
             }
         }

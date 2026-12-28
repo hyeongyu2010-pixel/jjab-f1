@@ -11,7 +11,7 @@ use f1_core::terrain::Terrain;
 use f1_core::track::Track;
 use f1_core::track_data::all_raw;
 use f1_core::vehicles::{SpecPatch, TyreId, VehicleId};
-use f1_core::world::{Pilot, Rng, World, WorldOptions};
+use f1_core::world::{Phase, Pilot, Rng, World, WorldOptions};
 use f1_net::wire::{self, Assembler, Fast, Msg};
 use f1_net::{Config, Net, NetEvent, ResultRow, HOST};
 use f1_ui::lan::LanBackend;
@@ -47,6 +47,9 @@ struct Lossy {
     client: Option<SocketAddr>,
     n: u32,
     held: Option<(Vec<u8>, SocketAddr)>,
+    /// One datagram in this many is lost.
+    lose: u32,
+    reorder: bool,
 }
 
 impl Lossy {
@@ -59,6 +62,8 @@ impl Lossy {
             client: None,
             n: 0,
             held: None,
+            lose: 7,
+            reorder: true,
         }
     }
 
@@ -80,10 +85,10 @@ impl Lossy {
             };
             self.n += 1;
             let data = buf[..len].to_vec();
-            if self.n % 7 == 3 {
+            if self.n % self.lose == 3 {
                 continue; // lost
             }
-            if self.n % 5 == 2 && self.held.is_none() {
+            if self.reorder && self.n % 5 == 2 && self.held.is_none() {
                 self.held = Some((data, to)); // overtaken by the next one
                 continue;
             }
@@ -217,7 +222,6 @@ fn two_players_find_each_other_and_race_to_the_same_result() {
     cfg.ai = 2;
     cfg.l = 1;
     rig.nets[0].set_config("monza", &cfg);
-    rig.nets[0].set_rules(true, false);
     rig.nets[1].set_car("gt");
     rig.nets[1].set_ready(true);
     rig.nets[1].say("hi there");
@@ -321,7 +325,6 @@ fn eight_players_with_loss_and_reordering() {
     let mut cfg = rig.nets[0].lobby().unwrap().cfg;
     cfg.ai = 12;
     rig.nets[0].set_config("monza", &cfg);
-    rig.nets[0].set_rules(false, false);
     rig.nets[0].start();
     rig.until("all started", |r| (0..8).all(|i| r.started(i)));
     for n in &mut rig.nets {
@@ -487,4 +490,293 @@ fn garbage_never_panics_and_bad_numbers_are_refused() {
         ..good
     };
     assert!(wire::snap_decode(&wire::snap_parts(&nan).concat()).is_err());
+}
+
+/// Two players in a one lap race, the guest behind a proxy losing 2%.
+struct Duel {
+    rig: Rig,
+    worlds: [World; 2],
+    f: u64,
+}
+
+const AI: u32 = 2;
+
+impl Duel {
+    fn new(port: u16, warmup: bool, car: VehicleId) -> Self {
+        let mut rig = Rig::new(vec![net("host", port), net("guest", port)]);
+        let mut guest = profile("guest");
+        guest.car = car;
+        rig.nets[1].set_profile(guest);
+        rig.nets[0].host("host", "duel");
+        let mut proxy = Lossy::new(&rig.address());
+        proxy.lose = 50;
+        proxy.reorder = false;
+        let address = proxy.address();
+        rig.proxies.push(proxy);
+        rig.nets[1].connect("guest", &address);
+        rig.until("joined", |r| r.members(0) == 2 && r.members(1) == 2);
+        let mut cfg = rig.nets[0].lobby().unwrap().cfg;
+        assert!(!cfg.warmup && cfg.tyre_sim, "single player defaults");
+        cfg.ai = AI;
+        cfg.l = 1;
+        cfg.kl = "same".into();
+        cfg.god = true;
+        cfg.warmup = warmup;
+        rig.nets[0].set_config("monza", &cfg);
+        rig.until("shown to the guest", |r| {
+            r.nets[1].lobby().unwrap().cfg.warmup == warmup
+        });
+        rig.nets[0].start();
+        rig.until("started", |r| r.started(0) && r.started(1));
+        let (track, terrain) = monza();
+        let worlds = [
+            world(&mut rig.nets[0], &track, &terrain),
+            world(&mut rig.nets[1], &track, &terrain),
+        ];
+        rig.nets[0].loaded();
+        rig.nets[1].loaded();
+        Self { rig, worlds, f: 0 }
+    }
+
+    fn step(&mut self) {
+        self.f += 1;
+        self.rig.step();
+        for (i, w) in self.worlds.iter_mut().enumerate() {
+            let Some(frame) = self.rig.nets[i].frame() else {
+                continue;
+            };
+            w.net_update(1.0 / 60.0, frame);
+            w.take_events();
+            if i == 0 && (w.net_warmup_done() || w.phase == Phase::Grid) {
+                self.rig.nets[0].warmup_done();
+            }
+            if self.f % 2 == 0 {
+                self.rig.nets[i].send_snapshot(&w.snap());
+            }
+        }
+    }
+
+    fn run(&mut self, frames: usize) {
+        for _ in 0..frames {
+            self.step();
+        }
+    }
+
+    fn race(&mut self) {
+        for _ in 0..1500 {
+            self.step();
+            if self.worlds.iter().all(|w| w.phase == Phase::Race) {
+                return;
+            }
+        }
+        panic!("no green light");
+    }
+}
+
+/// The car of `w` that everyone calls `nid`.
+fn by_nid(w: &World, nid: u8) -> Option<usize> {
+    w.index_of(*w.net.as_ref()?.by_nid.get(&nid)?)
+}
+
+fn nid_of(w: &World, i: usize) -> u8 {
+    w.net.as_ref().unwrap().cars[&w.cars[i].id].nid
+}
+
+fn driven(w: &World) -> Option<usize> {
+    w.players[0].car.and_then(|id| w.index_of(id))
+}
+
+#[test]
+fn a_lap_under_loss_is_smooth_and_both_see_the_same_order() {
+    let mut d = Duel::new(43115, false, VehicleId::F1);
+    d.race();
+    for w in &mut d.worlds {
+        assert!(w.fsd_cmd(1));
+    }
+    let mut shown: [Option<[f64; 3]>; 2] = [None, None];
+    let (mut error, mut samples, mut worst, mut jump) = (0.0, 0, 0.0_f64, 0.0_f64);
+    // AI drivers who wreck their car retire, as offline.
+    let done = |w: &World| {
+        w.entries
+            .iter()
+            .all(|e| !e.racer || e.finished > 0 || e.out)
+    };
+    for f in 0..15_000 {
+        d.step();
+        for me in 0..2 {
+            let other = 1 - me;
+            let (a, b) = (&d.worlds[me], &d.worlds[other]);
+            let mine = driven(b).unwrap();
+            let Some(i) = by_nid(a, nid_of(b, mine)) else {
+                continue;
+            };
+            let (seen, truth) = (a.cars[i].p, b.cars[mine].p);
+            let dist = |x: [f64; 3], y: [f64; 3]| (x[0] - y[0]).hypot(x[2] - y[2]);
+            // After the first seconds the clocks and positions have settled.
+            if f > 300 {
+                let e = dist(seen, truth);
+                error += e;
+                samples += 1;
+                worst = worst.max(e);
+                if let Some(last) = shown[me] {
+                    jump = jump.max(dist(seen, last) - b.cars[mine].speed / 60.0);
+                }
+            }
+            shown[me] = Some(seen);
+        }
+        if d.worlds.iter().all(done) {
+            break;
+        }
+    }
+    let order = |w: &World| {
+        let mut v: Vec<(u32, u8)> = (0..w.cars.len())
+            .filter(|&i| w.entries[i].racer)
+            .map(|i| (w.entries[i].finished, nid_of(w, i)))
+            .collect();
+        v.sort();
+        v
+    };
+    let mean = error / f64::from(samples);
+    println!(
+        "frames {} mean {mean:.2} m, worst {worst:.2} m, jump {jump:.2} m, order {:?}",
+        d.f,
+        order(&d.worlds[0])
+    );
+    assert_eq!(order(&d.worlds[0]), order(&d.worlds[1]));
+    assert!(d.worlds.iter().all(done), "everyone still running finished");
+    assert!(order(&d.worlds[0]).iter().filter(|o| o.0 > 0).count() >= 2);
+    assert!(mean < 2.0 && jump < 2.0, "mean {mean} jump {jump}");
+}
+
+#[test]
+fn warm_up_rope_steal_pit_and_quitting() {
+    let mut d = Duel::new(43116, true, VehicleId::Hook);
+    d.run(120);
+    assert!(d.worlds.iter().all(|w| w.phase == Phase::Warmup));
+    d.worlds[1].skip_warmup();
+    d.run(30);
+    assert!(d.worlds.iter().all(|w| w.phase == Phase::Warmup));
+    d.worlds[0].skip_warmup();
+    d.race();
+    d.run(200);
+
+    // Tow rope: the guest's hook car stands behind the host's car.
+    let [host, guest] = &mut d.worlds;
+    let h = driven(host).unwrap();
+    let host_nid = nid_of(host, h);
+    let track = host.track.clone();
+    let at = 300.0;
+    host.cars[h].place(&*track, at, 0.0, 0.0);
+    let g = driven(guest).unwrap();
+    guest.cars[g].place(&*track, at - 9.0 / track.ds, 0.0, 0.0);
+    d.run(90);
+    d.worlds[1].skill();
+    d.run(90);
+    assert!(
+        d.worlds.iter().all(|w| w.ropes.len() == 1),
+        "rope seen by both"
+    );
+    d.worlds[1].skill();
+    d.run(90);
+    assert!(d.worlds.iter().all(|w| w.ropes.is_empty()), "rope gone");
+
+    // Steal: the guest gets out, walks over and takes the host's car.
+    let guest = &mut d.worlds[1];
+    assert!(guest.exit(false));
+    d.run(120);
+    let guest = &mut d.worlds[1];
+    let i = by_nid(guest, host_nid).unwrap();
+    let (p, id) = (guest.cars[i].p, guest.cars[i].id);
+    let ped = guest.players[0].ped.as_mut().expect("on foot");
+    ped.ped.p = [p[0] + 1.5, p[1], p[2]];
+    assert!(guest.enter(Some(id)), "stolen");
+    d.run(240);
+    let guest_has = driven(&d.worlds[1]).map(|i| nid_of(&d.worlds[1], i));
+    assert_eq!(guest_has, Some(host_nid));
+    assert!(
+        driven(&d.worlds[0]).is_none_or(|i| nid_of(&d.worlds[0], i) != host_nid),
+        "the host lost it"
+    );
+
+    // Pit stop: stand in the lane with worn tyres.
+    let w = &mut d.worlds[1];
+    let i = driven(w).unwrap();
+    let t = w.track.clone();
+    let k = t.idx(((t.pit.a + t.pit.b) / 2.0 / t.ds) as i64);
+    let wide = if t.pit.side > 0.0 { t.wl[k] } else { t.wr[k] };
+    let lane = t.pit.side * (f64::from(wide) + t.pit.off1 - 2.0);
+    w.cars[i].place(&*t, k as f64, lane, 0.0);
+    for wheel in &mut w.cars[i].wh {
+        wheel.wear = 0.6;
+    }
+    let mut pitted = false;
+    for _ in 0..600 {
+        d.step();
+        pitted |= d.worlds[1].cars[i].wh.iter().all(|w| w.wear < 0.05);
+    }
+    assert!(pitted, "new tyres");
+
+    // The guest quits mid race; then the host does.
+    let cars = d.worlds[0].cars.len();
+    d.rig.nets[1].leave();
+    d.run(240);
+    assert_eq!(d.rig.members(0), 1);
+    assert!(d.worlds[0].cars.len() <= cars);
+    let address = d.rig.address();
+    d.rig.nets[1].connect("guest", &address);
+    d.rig.until("back as a late joiner", |r| r.members(1) == 2);
+    d.rig.nets[0].leave();
+    d.rig.until("host gone", |r| r.nets[1].lobby().is_none());
+    assert!(d.rig.events[1]
+        .iter()
+        .any(|e| matches!(e, NetEvent::HostLeft)));
+}
+
+#[test]
+fn hostile_snapshots_do_not_crash_the_host() {
+    let mut d = Duel::new(43117, false, VehicleId::F1);
+    d.race();
+    let good = d.worlds[1].snap();
+    let mut x = 0x9e37_79b9_u32;
+    let mut random = move || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
+    };
+    let host = &mut d.worlds[0];
+    for round in 0..4000 {
+        let mut s = good.clone();
+        s.cars = (0..65 * (1 + random() as usize % 18))
+            .map(|_| random() as u8)
+            .collect();
+        if round % 2 == 0 {
+            // Mostly believable records with some bytes changed.
+            s.cars = good.cars.clone();
+            for _ in 0..6 {
+                let k = random() as usize % s.cars.len();
+                s.cars[k] = random() as u8;
+            }
+        }
+        let odd = |r: u32| [0.0, -1.0, 1e6, -1e6, 255.0, 0.5][r as usize % 6];
+        s.dents = vec![std::array::from_fn(|_| odd(random())); 2];
+        s.ped = Some(std::array::from_fn(|_| odd(random())));
+        s.rope = (round % 3 == 0).then(|| f1_core::snapshot::RopeRec {
+            v: random() as u8,
+            c: random() as u8,
+            len: odd(random()),
+            va: random() as u8,
+            cb: random() as u8,
+        });
+        // Through the same checks as a received one.
+        let Ok(mut s) = wire::snap_decode(&wire::snap_parts(&s).concat()) else {
+            continue;
+        };
+        let mut frame = d.rig.nets[0].frame().unwrap();
+        s.t = frame.now + f64::from(round) * 0.01;
+        frame.packets = vec![(2, s)];
+        host.net_update(1.0 / 60.0, frame);
+        host.take_events();
+        assert!(host.cars.len() <= 40 && host.ropes.len() <= 16);
+    }
 }

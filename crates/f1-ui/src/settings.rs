@@ -57,6 +57,15 @@ pub struct NetCfg {
     pub gr: String,
     pub god: bool,
     pub tun: bool,
+    /// Extras chosen by the host, as in single player.
+    #[serde(default)]
+    pub warmup: bool,
+    #[serde(default = "yes")]
+    pub tyre_sim: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -294,6 +303,8 @@ impl Default for Settings {
                 gr: "high".into(),
                 god: false,
                 tun: true,
+                warmup: false,
+                tyre_sim: true,
             },
             n_ai: 19,
             skill: 0.97,

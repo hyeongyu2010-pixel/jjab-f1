@@ -32,6 +32,8 @@ const LOBBY_MS: u64 = 1000;
 /// Ordered chunks waiting for one peer before it is given up on.
 const OUTBOX: usize = 512;
 const CHAT_KEPT: usize = 50;
+const MESSAGES_PER_SECOND: u32 = 40;
+const CHATS_PER_SECOND: u32 = 4;
 
 /// Where to listen. [`Config::default`] is for play; tests use
 /// [`Discovery::local`] on a port of their own.
@@ -99,6 +101,10 @@ struct Guest {
     peer: PeerId,
     link: Link,
     since: u64,
+    /// Start of the second being counted, and what arrived in it.
+    window: u64,
+    messages: u32,
+    said: u32,
 }
 
 struct Hosting {
@@ -330,15 +336,6 @@ impl Net {
         self.publish_profile();
     }
 
-    /// The host's choice of the tyre model and the warm-up lap.
-    pub fn set_rules(&mut self, tyre_sim: bool, warmup: bool) {
-        self.state.cfg.tyre_sim = tyre_sim;
-        self.state.cfg.warmup = warmup;
-        if let Role::Host(h) = &mut self.role {
-            h.dirty = true;
-        }
-    }
-
     /// This player's number, once in a room.
     pub fn me(&self) -> Option<u32> {
         match &self.role {
@@ -508,6 +505,15 @@ impl Net {
 
     fn publish_profile(&mut self) {
         let profile = WireProfile::new(&self.profile).clean();
+        let me = self.me();
+        if self
+            .state
+            .members
+            .iter()
+            .any(|m| Some(m.peer) == me && m.profile == profile)
+        {
+            return;
+        }
         match &mut self.role {
             Role::Host(h) => {
                 if let Some(m) = self.state.member(HOST) {
@@ -545,6 +551,9 @@ impl Net {
                     peer,
                     link: Link::default(),
                     since: now,
+                    window: now,
+                    messages: 0,
+                    said: 0,
                 }),
                 Event::Disconnected { peer, .. } => {
                     h.guests.retain(|g| g.peer != peer);
@@ -614,6 +623,17 @@ impl Net {
                     };
                     let id = peer + 1;
                     let joined = self.state.members.iter().any(|m| m.peer == id);
+                    // A flood of messages is an attack or a broken peer.
+                    if now >= g.window + 1000 {
+                        g.window = now;
+                        g.messages = 0;
+                        g.said = 0;
+                    }
+                    g.messages += 1;
+                    if g.messages > MESSAGES_PER_SECOND {
+                        kick.push(peer);
+                        continue;
+                    }
                     match msg {
                         Msg::Hello { version, profile } if !joined => {
                             if version != VERSION {
@@ -696,6 +716,10 @@ impl Net {
                             }
                         }
                         Msg::Say(t) if joined => {
+                            g.said += 1;
+                            if g.said > CHATS_PER_SECOND {
+                                continue;
+                            }
                             let t = wire::text(&t, 60);
                             let name = self
                                 .state
@@ -742,7 +766,7 @@ impl Net {
                 }
             }
         }
-        if h.dirty || now >= h.lobby_sent + LOBBY_MS {
+        if (h.dirty && now >= h.lobby_sent + 50) || now >= h.lobby_sent + LOBBY_MS {
             let changed = std::mem::take(&mut h.dirty);
             h.lobby_sent = now;
             let msg = Msg::Lobby {
@@ -752,7 +776,7 @@ impl Net {
             for g in &mut h.guests {
                 // Do not pile up unchanged news behind a slow peer.
                 let joined = self.state.members.iter().any(|m| m.peer == g.peer + 1);
-                if joined && (changed || g.link.out.is_empty()) {
+                if joined && (g.link.out.is_empty() || changed && g.link.out.len() < 64) {
                     g.link.queue(&msg);
                 }
             }
@@ -919,6 +943,14 @@ impl Net {
                         Msg::Results { race, mut rows } => {
                             if self.state.race.as_ref().is_some_and(|r| r.id == race) {
                                 rows.truncate(32);
+                                for row in &mut rows {
+                                    row.name = wire::text(&row.name, 10);
+                                    row.time = if row.time.is_finite() {
+                                        row.time.clamp(0., 86_400.)
+                                    } else {
+                                        0.
+                                    };
+                                }
                                 self.events.push(NetEvent::Results(rows));
                             }
                         }
@@ -1041,6 +1073,8 @@ impl LanBackend for Net {
                 gr: cfg.grip.clone(),
                 god: cfg.god,
                 tun: cfg.tun,
+                warmup: cfg.warmup,
+                tyre_sim: cfg.tyre_sim,
             },
             track: cfg.track.clone(),
             am_host,
@@ -1165,8 +1199,8 @@ impl LanBackend for Net {
             grip: c.gr.clone(),
             god: c.god,
             tun: c.tun,
-            tyre_sim: self.state.cfg.tyre_sim,
-            warmup: self.state.cfg.warmup,
+            tyre_sim: c.tyre_sim,
+            warmup: c.warmup,
         };
         // `clean` turns the warm-up off for free driving; keep the choice.
         let warmup = cfg.warmup;
@@ -1197,9 +1231,7 @@ impl LanBackend for Net {
         let Role::Host(h) = &mut self.role else {
             return;
         };
-        if self.state.race.is_some() {
-            return;
-        }
+        // While a race runs this starts everyone over.
         // Grid positions are shuffled by the host.
         let mut seed = entropy();
         let mut next = move || {

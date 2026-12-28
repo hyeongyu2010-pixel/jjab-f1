@@ -236,7 +236,7 @@ impl Default for RoomCfg {
             god: false,
             tun: false,
             tyre_sim: true,
-            warmup: true,
+            warmup: false,
         }
     }
 }

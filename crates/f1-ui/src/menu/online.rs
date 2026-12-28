@@ -319,6 +319,10 @@ impl Menu {
             }
             c.check(g, p, "oc_tun", "성능 조절과 사기차 허용", &mut cfg.tun);
             c.check(g, p, "oc_god", "모두 무적", &mut cfg.god);
+            c.check(g, p, "oc_tyre", "타이어 마모·온도", &mut cfg.tyre_sim);
+            if cfg.m == "race" {
+                c.check(g, p, "oc_warm", "웜업 바퀴", &mut cfg.warmup);
+            }
             if cfg != l.cfg || track != l.track {
                 ctx.lan.set_config(&track, &cfg);
                 ctx.settings.net = cfg;
@@ -357,6 +361,19 @@ impl Menu {
                     if cfg.tun { "허용" } else { "금지" }.into(),
                 ),
                 ("무적", if cfg.god { "켜짐" } else { "꺼짐" }.into()),
+                (
+                    "타이어 마모·온도",
+                    if cfg.tyre_sim { "켜짐" } else { "꺼짐" }.into(),
+                ),
+                (
+                    "웜업 바퀴",
+                    if cfg.warmup && cfg.m == "race" {
+                        "있음"
+                    } else {
+                        "없음"
+                    }
+                    .into(),
+                ),
             ];
             for (k, v) in rows {
                 let r = c.take(36.5);
