@@ -21,6 +21,7 @@ struct PipelineKey {
     blend: u8,
     double_sided: bool,
     depth_write: bool,
+    depth_test: bool,
     depth_bias: i32,
     mask: bool,
 }
@@ -54,6 +55,8 @@ fn material_uniform(m: &Material) -> MaterialUniform {
         m.blend == Blend::Mask,
         m.motion_mask,
         m.blend.transparent(),
+        m.flat,
+        m.emissive_map.is_some(),
     ]
     .iter()
     .enumerate()
@@ -68,7 +71,7 @@ fn material_uniform(m: &Material) -> MaterialUniform {
             m.alpha_cutoff,
         ],
         uv: [m.uv_scale[0], m.uv_scale[1], m.normal_scale, 0.],
-        flags: [flags, 0, 0, 0],
+        flags: [flags, u32::from(m.emissive_map.unwrap_or(0)), 0, 0],
         user: m.user,
     }
 }
@@ -259,7 +262,7 @@ impl Growable {
 }
 
 impl State {
-    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let gpu = Gpu::new(device, queue);
         let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mesh"),
@@ -355,26 +358,36 @@ fn upload_mesh(gpu: &Gpu, data: &MeshData, old: Option<MeshGpu>) -> MeshGpu {
     }
 }
 
-fn upload_texture(gpu: &Gpu, data: &TextureData) -> wgpu::TextureView {
+/// Upload into `old` when it has the right shape. Returns whether the texture
+/// (and so its view) is new.
+fn upload_texture(gpu: &Gpu, data: &TextureData, entry: &mut TextureEntry) -> bool {
     let chain = mip_chain(data);
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("material texture"),
-        size: wgpu::Extent3d {
-            width: data.width,
-            height: data.height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: chain.len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: if data.srgb {
-            wgpu::TextureFormat::Rgba8UnormSrgb
-        } else {
-            wgpu::TextureFormat::Rgba8Unorm
-        },
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
+    let format = if data.srgb {
+        wgpu::TextureFormat::Rgba8UnormSrgb
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
+    };
+    let size = wgpu::Extent3d {
+        width: data.width,
+        height: data.height,
+        depth_or_array_layers: 1,
+    };
+    let old = entry.texture.take().filter(|t| {
+        t.size() == size && t.format() == format && t.mip_level_count() == chain.len() as u32
+    });
+    let new = old.is_none();
+    let texture = old.unwrap_or_else(|| {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("material texture"),
+            size,
+            mip_level_count: chain.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
     });
     for (level, (width, height, rgba)) in chain.iter().enumerate() {
         let mut copy = texture.as_image_copy();
@@ -394,7 +407,11 @@ fn upload_texture(gpu: &Gpu, data: &TextureData) -> wgpu::TextureView {
             },
         );
     }
-    texture.create_view(&Default::default())
+    if new {
+        entry.view = Some(texture.create_view(&Default::default()));
+    }
+    entry.texture = Some(texture);
+    new
 }
 
 fn material_bind(
@@ -405,13 +422,19 @@ fn material_bind(
     material: &Material,
 ) -> wgpu::BindGroup {
     let uniform = gpu.uniform(&material_uniform(material));
-    let slots: [(&wgpu::TextureView, bool); 4] = std::array::from_fn(|i| {
+    let slots: [(&wgpu::TextureView, bool, u16); 4] = std::array::from_fn(|i| {
         material.textures[i]
             .and_then(|id| textures.get(id.0))
-            .and_then(|t| Some((t.view.as_ref()?, t.repeat)))
-            .unwrap_or((&gpu.white, false))
+            .and_then(|t| {
+                let aniso = match t.anisotropy {
+                    0 => aniso,
+                    a => a.min(aniso),
+                };
+                Some((t.view.as_ref()?, t.repeat, aniso))
+            })
+            .unwrap_or((&gpu.white, false, aniso))
     });
-    for (_, repeat) in slots {
+    for (_, repeat, aniso) in slots {
         samplers.entry((repeat, aniso)).or_insert_with(|| {
             let mode = if repeat {
                 wgpu::AddressMode::Repeat
@@ -433,7 +456,7 @@ fn material_bind(
         binding: 0,
         resource: uniform.as_entire_binding(),
     }];
-    for (i, (view, repeat)) in slots.into_iter().enumerate() {
+    for (i, (view, repeat, aniso)) in slots.into_iter().enumerate() {
         entries.push(wgpu::BindGroupEntry {
             binding: 1 + i as u32,
             resource: wgpu::BindingResource::TextureView(view),
@@ -562,7 +585,9 @@ fn create_pipeline(
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH,
                 depth_write_enabled: Some(key.depth_write),
-                depth_compare: Some(if key.shadow {
+                depth_compare: Some(if !key.depth_test {
+                    wgpu::CompareFunction::Always
+                } else if key.shadow {
                     wgpu::CompareFunction::LessEqual
                 } else {
                     wgpu::CompareFunction::GreaterEqual
@@ -646,7 +671,8 @@ fn collect(
                    material_id: u32,
                    instance: &crate::Instance,
                    center: DVec3,
-                   radius: f32| {
+                   radius: f32,
+                   cast_shadow: bool| {
         let Some(material) = r.materials.get(material_id).map(|m| &m.material) else {
             return;
         };
@@ -665,7 +691,8 @@ fn collect(
             double_sided: material.double_sided,
             depth_write: material
                 .depth_write
-                .unwrap_or(!material.blend.transparent()),
+                .unwrap_or(material.depth_test && !material.blend.transparent()),
+            depth_test: material.depth_test,
             depth_bias: material.depth_bias,
             mask: material.blend == Blend::Mask,
         };
@@ -685,7 +712,7 @@ fn collect(
                 opaque.push(entry(key));
             }
         }
-        if material.cast_shadow && !material.blend.transparent() {
+        if cast_shadow && material.cast_shadow && !material.blend.transparent() {
             let key = PipelineKey {
                 shadow: true,
                 blend: 0,
@@ -717,6 +744,7 @@ fn collect(
             &item.instance,
             center,
             radius * slack,
+            true,
         );
     }
     for &(set, views) in &r.set_draws {
@@ -737,6 +765,7 @@ fn collect(
                     &placed.instance,
                     placed.center,
                     placed.radius,
+                    set.cast_shadow,
                 );
             }
         }
@@ -925,18 +954,8 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
         });
     }
 
-    for mesh in r.meshes.values_mut() {
-        if let Some(data) = mesh.pending.take() {
-            mesh.gpu = Some(upload_mesh(gpu, &data, mesh.gpu.take()));
-        }
-    }
-    let mut textures_changed = false;
-    for texture in r.textures.values_mut() {
-        if let Some(data) = texture.pending.take() {
-            texture.view = Some(upload_texture(gpu, &data));
-            textures_changed = true;
-        }
-    }
+    let textures_changed = upload_pending(r, state);
+    let gpu = &state.gpu;
     for material in r.materials.values_mut() {
         if material.bind.is_none() || textures_changed {
             material.bind = Some(material_bind(
@@ -948,6 +967,23 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
             ));
         }
     }
+}
+
+/// Returns whether any texture view is new.
+pub(crate) fn upload_pending(r: &mut Renderer, state: &mut State) -> bool {
+    let gpu = &state.gpu;
+    for mesh in r.meshes.values_mut() {
+        if let Some(data) = mesh.pending.take() {
+            mesh.gpu = Some(upload_mesh(gpu, &data, mesh.gpu.take()));
+        }
+    }
+    let mut textures_changed = false;
+    for texture in r.textures.values_mut() {
+        if let Some(data) = texture.pending.take() {
+            textures_changed |= upload_texture(gpu, &data, texture);
+        }
+    }
+    textures_changed
 }
 
 fn globals(

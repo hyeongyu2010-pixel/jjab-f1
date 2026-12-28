@@ -70,6 +70,12 @@ pub struct Material {
     pub cast_shadow: bool,
     pub receive_shadow: bool,
     pub depth_write: Option<bool>,
+    /// False draws over everything already there (three.js `depthTest`).
+    pub depth_test: bool,
+    /// Texture slot whose color multiplies `emissive` (three.js `emissiveMap`).
+    pub emissive_map: Option<u8>,
+    /// Light with the face normal (three.js `flatShading`).
+    pub flat: bool,
     /// Positive values pull toward the camera (three.js negative polygonOffset).
     pub depth_bias: i32,
     /// Lower draws first within the opaque or transparent group.
@@ -100,6 +106,9 @@ impl Default for Material {
             cast_shadow: true,
             receive_shadow: true,
             depth_write: None,
+            depth_test: true,
+            emissive_map: None,
+            flat: false,
             depth_bias: 0,
             order: 0,
             motion_mask: false,

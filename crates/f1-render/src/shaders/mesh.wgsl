@@ -33,6 +33,8 @@ const FLAG_RECEIVE: u32 = 16u;
 const FLAG_MASK: u32 = 32u;
 const FLAG_MOTION_MASK: u32 = 64u;
 const FLAG_BLEND: u32 = 128u;
+const FLAG_FLAT: u32 = 256u;
+const FLAG_EMISSIVE_MAP: u32 = 512u;
 const PI: f32 = 3.141592653589793;
 const RECIPROCAL_PI: f32 = 0.3183098861837907;
 
@@ -131,6 +133,11 @@ fn make_surface(i: VsOut, front: bool) -> Surface {
     let texel = textureSample(t0, s0, uv);
     if flag(FLAG_MAP) { s.base *= texel; }
     var n = normalize(i.normal) * face;
+    let face_cross = cross(dpdy(i.world), dpdx(i.world));
+    if flag(FLAG_FLAT) {
+        n = normalize(face_cross);
+        if dot(n, i.world) > 0.0 { n = -n; }
+    }
     let sampled = textureSample(t1, s1, uv).xyz;
     // Screen derivatives of position and uv give the tangent frame. GL's
     // window y points up, so the y derivatives are negated.
@@ -154,6 +161,20 @@ fn make_surface(i: VsOut, front: bool) -> Surface {
     s.roughness = m.emissive_rough.w;
     s.metalness = m.params.x;
     s.emissive = m.emissive_rough.rgb;
+    var glow = vec4f(1.0);
+    let glow0 = textureSample(t0, s0, uv);
+    let glow1 = textureSample(t1, s1, uv);
+    let glow2 = textureSample(t2, s2, uv);
+    let glow3 = textureSample(t3, s3, uv);
+    if flag(FLAG_EMISSIVE_MAP) {
+        switch m.flags.y {
+            case 0u: { glow = glow0; }
+            case 1u: { glow = glow1; }
+            case 2u: { glow = glow2; }
+            default: { glow = glow3; }
+        }
+    }
+    s.emissive *= glow.rgb;
     s.ao = 1.0;
     s.clearcoat = m.params.y;
     s.clearcoat_roughness = m.params.z;
@@ -260,7 +281,8 @@ fn apply_fog(color: vec3f, ray: vec3f) -> vec3f {
 fn fs_main(i: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let s = make_surface(i, front);
     // Geometric roughness from the interpolated (not normal-mapped) normal.
-    let geometry = normalize(i.normal) * select(-1.0, 1.0, front);
+    var geometry = normalize(i.normal) * select(-1.0, 1.0, front);
+    if flag(FLAG_FLAT) { geometry = s.normal; }
     let view_normal = (g.view * vec4f(geometry, 0.0)).xyz;
     let dxy = max(abs(dpdx(view_normal)), abs(dpdy(view_normal)));
     let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);

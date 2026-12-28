@@ -215,7 +215,30 @@ impl Renderer {
             repeat: data.repeat,
             pending: Some(data),
             view: None,
+            texture: None,
+            anisotropy: 0,
         }))
+    }
+
+    /// Replace a texture's pixels. With the same size, format and mip setting
+    /// the GPU texture is rewritten in place and materials are not rebound.
+    pub fn update_texture(&mut self, id: TextureId, data: TextureData) {
+        assert_eq!(data.rgba.len(), (data.width * data.height * 4) as usize);
+        if let Some(entry) = self.textures.get_mut(id.0) {
+            if entry.repeat != data.repeat {
+                entry.repeat = data.repeat;
+                self.materials.values_mut().for_each(|m| m.bind = None);
+            }
+            entry.pending = Some(data);
+        }
+    }
+
+    /// Limit one texture's anisotropy below the preset's (0 removes the limit).
+    pub fn set_texture_anisotropy(&mut self, id: TextureId, anisotropy: u16) {
+        if let Some(entry) = self.textures.get_mut(id.0) {
+            entry.anisotropy = anisotropy;
+            self.materials.values_mut().for_each(|m| m.bind = None);
+        }
     }
 
     pub fn remove_texture(&mut self, id: TextureId) {
@@ -247,6 +270,10 @@ impl Renderer {
     /// `shaders/mesh.wgsl` for the types and the bindings they can read.
     /// Positions there are camera relative (`+ g.camera.xyz` gives world).
     pub fn add_shader(&mut self, hooks: &str) -> ShaderId {
+        // Reloading a track registers the same hooks again.
+        if let Some(i) = self.shaders.iter().skip(1).position(|s| s == hooks) {
+            return ShaderId(i as u32 + 1);
+        }
         self.shaders.push(hooks.to_string());
         ShaderId(self.shaders.len() as u32 - 1)
     }
@@ -275,11 +302,32 @@ impl Renderer {
         InstanceSetId(self.sets.insert(InstanceSet {
             lods: lods.to_vec(),
             instances,
+            cast_shadow: true,
         }))
+    }
+
+    /// Keep a whole set out of the shadow maps, whatever its materials say.
+    pub fn set_instance_shadows(&mut self, id: InstanceSetId, cast: bool) {
+        if let Some(set) = self.sets.get_mut(id.0) {
+            set.cast_shadow = cast;
+        }
     }
 
     pub fn remove_instances(&mut self, id: InstanceSetId) {
         self.sets.remove(id.0);
+    }
+
+    /// Upload pending meshes and textures now, for loading screens that draw
+    /// no 3D scene yet. `render` does it otherwise.
+    pub fn flush_uploads(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let mut state = self
+            .state
+            .take()
+            .unwrap_or_else(|| render::State::new(device, queue));
+        if render::upload_pending(self, &mut state) {
+            self.materials.values_mut().for_each(|m| m.bind = None);
+        }
+        self.state = Some(state);
     }
 
     /// Forget last frame's draw list (retained resources stay).

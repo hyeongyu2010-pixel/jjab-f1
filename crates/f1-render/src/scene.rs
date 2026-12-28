@@ -120,7 +120,10 @@ impl MeshEntry {
 pub(crate) struct TextureEntry {
     pub pending: Option<TextureData>,
     pub view: Option<wgpu::TextureView>,
+    pub texture: Option<wgpu::Texture>,
     pub repeat: bool,
+    /// Sampler anisotropy limit; 0 uses the quality preset's.
+    pub anisotropy: u16,
 }
 
 pub(crate) struct MaterialEntry {
@@ -176,6 +179,7 @@ pub(crate) struct Placed {
 pub(crate) struct InstanceSet {
     pub lods: Vec<Lod>,
     pub instances: Vec<Placed>,
+    pub cast_shadow: bool,
 }
 
 pub(crate) fn world_bounds(transform: &DMat4, bounds: Bounds) -> (DVec3, f32) {
