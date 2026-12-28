@@ -85,12 +85,13 @@ impl App {
         let p = &w.players[0];
         let car = p.car.and_then(|id| w.car(id));
         println!(
-            "log {at:.2} {:?} {:?} paused={paused} captured={} kmh={:.0} damage={:.2} time={:.1}",
+            "log {at:.2} {:?} {:?} paused={paused} captured={} kmh={:.0} damage={:.2} nitro={:.2} time={:.1}",
             w.phase,
             p.mode,
             self.capture,
             car.map_or(0., |c| c.speed * 3.6),
             car.map_or(0., |c| c.damage),
+            car.map_or(0., |c| c.nitro),
             w.time,
         );
     }

@@ -41,15 +41,19 @@ impl BigMap {
         let size = g.size;
         g.layer = 1;
         p.fill(rect(0., 0., size.x, size.y), 0., rgba(15, 17, 19, 0.6));
-        let width = (size.x * 0.94)
-            .min(1000.)
-            .min((size.y * 0.94 - 60.) * W / H);
-        let k = width / W;
+        // The canvas takes the card's width and at most 86% of the window's
+        // height; the circuit is fitted into the middle of it.
+        let width = (size.x * 0.94).min(1000.);
+        let canvas = Vec2::new(
+            width - 28.,
+            ((width - 28.) * H / W).min(size.y * 0.86 - 70.),
+        );
+        let k = (canvas.x / W).min(canvas.y / H);
         let card = rect(
             (size.x - width) / 2.,
-            (size.y - H * k - 56.) / 2.,
+            (size.y - canvas.y - 72.) / 2.,
             width,
-            H * k + 56.,
+            canvas.y + 72.,
         );
         p.fill(card, 12., rgb(0x171b1f));
         let name = style(20., 800, WHITE);
@@ -60,7 +64,7 @@ impl BigMap {
             Align::Left,
             w.track.meta.name,
         );
-        let close = rect(card.right() - 76., card.y + 6., 68., 44.);
+        let close = rect(card.right() - 82., card.y + 8., 68., 44.);
         if g.button(p, id("mapClose"), close, "닫기", Kind::Soft) {
             self.on = false;
         }
@@ -92,11 +96,12 @@ impl BigMap {
         let s = style(15., 400, rgb(0xc0c6ca));
         p.clipped(s, card.x + 28. + nw, card.y + 17., width - nw - 120., &hint);
 
-        let area = rect(card.x, card.y + 56., width, H * k);
-        p.fill(area, 0., rgb(0x39463a));
+        let area = rect(card.x + 14., card.y + 58., canvas.x, canvas.y);
+        let origin = area.pos() + (canvas - Vec2::new(W, H) * k) / 2.;
+        p.fill(area, 8., rgb(0x39463a));
         p.cv.save();
         p.cv.clip_rect(area.pos(), area.size(), 0.);
-        let to = |v: Vec2| area.pos() + v * k;
+        let to = |v: Vec2| origin + v * k;
         let pts: Vec<Vec2> = m.pts.iter().map(|&v| to(v)).collect();
         p.line(&pts, (m.road + 8.) * k, rgb(0x000000), true);
         p.line(&pts, m.road * k, rgb(0xe9ecef), true);
@@ -149,7 +154,7 @@ impl BigMap {
         p.cv.restore();
 
         if g.ptr.pressed && g.over(area) {
-            let q = ((g.ptr.pos - area.pos()) / k - m.off) / m.k;
+            let q = ((g.ptr.pos - origin) / k - m.off) / m.k;
             return Some((f64::from(q.x), f64::from(q.y)));
         }
         if g.ptr.pressed && !card.contains(g.ptr.pos) {

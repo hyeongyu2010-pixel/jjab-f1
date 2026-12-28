@@ -228,6 +228,10 @@ impl HudState {
                 leader: None,
             });
         }
+        // Seeing a drift or a booster once is enough; drop the hint for good.
+        if h.drift.is_some() {
+            hints.drift = 99.;
+        }
         h.prompts(w, n, car, b, s, hints, dt);
         h.dots(w, n, car, s);
         h
@@ -631,7 +635,7 @@ impl HudState {
             );
         }
         let spare = w.spare().is_some();
-        if spare || w.broken() == f1_core::world::Broken::Can {
+        if spare || w.broken() != f1_core::world::Broken::No {
             let at = usize::from(list.first().is_some_and(|p| p.kind == PromptKind::Tow));
             let text = if spare {
                 "빈 차 불러와 타기"

@@ -104,7 +104,7 @@ fn state(world: &World, c: &Car) -> CarFx {
         half_length: c.d.hl as f32,
         b: c.d.b as f32,
         cg_height: c.spec.hcg.unwrap_or(c.d.hcg) as f32,
-        thrusters: c.push.is_some(),
+        thrusters: c.d.push.is_some(),
         throttle: c.thr as f32,
         gear: c.gear as i8,
         air: c.air != 0,
