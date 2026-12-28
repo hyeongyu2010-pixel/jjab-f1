@@ -2,6 +2,7 @@
 use super::{Hud, Sector};
 use crate::bindings::{Act, Bindings};
 use crate::menu::fmt;
+use crate::records::{grip_key, Records};
 use crate::settings::Settings;
 use f1_core::world::{Event, EventKind, FlyStage, FsdNotice, RopeNotice, World};
 
@@ -66,6 +67,7 @@ impl Hud {
         w: &World,
         events: &[Event],
         s: &mut Settings,
+        records: &mut Records,
         b: &Bindings,
     ) -> Outcome {
         let mut out = Outcome::default();
@@ -198,7 +200,17 @@ impl Hud {
                     } else {
                         "기록 무효  "
                     };
-                    huds[n].message(&format!("{head}{}", fmt(Some(*time))), 3.2);
+                    let mut text = format!("{head}{}", fmt(Some(*time)));
+                    // every clean lap of a standard car goes on the board
+                    if *valid && !w.entries[i].is_cheat && !tuned {
+                        let grip = grip_key(w.ctx.grip.name);
+                        let rank = records.add_lap(s, &w.track.id, kind, grip, *time, n == 1);
+                        if let Some(rank) = rank {
+                            text += &format!("\n리더보드 {rank}위");
+                        }
+                        out.dirty = true;
+                    }
+                    huds[n].message(&text, 3.2);
                 }
                 EventKind::Finish { pos } => {
                     huds[n].message(&format!("{pos}위 완주"), 3.5);

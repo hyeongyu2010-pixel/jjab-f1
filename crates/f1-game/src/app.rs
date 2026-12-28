@@ -5,6 +5,8 @@
 //! has been read, as the original's `frame()` does. `tick` only counts the
 //! 1/60 s steps that are due.
 
+mod leaderboard;
+
 use crate::auto::Auto;
 use crate::camera::{MenuRig, Orbit, Rig};
 use crate::effects::Effects;
@@ -23,12 +25,10 @@ use engine::{
 use f1_core::physics::{Car, STEP};
 use f1_core::track::Track;
 use f1_core::track_data::{all_raw, RawTrack};
-use f1_core::vehicles::VehicleId;
 use f1_core::world::{EventKind, FlyStage, Phase, PlayerMode, World};
 use f1_render as fr;
 use f1_render::glam::DVec3;
 use f1_render::{Quality, Renderer, Split, Vec2};
-use f1_scenery::canvas::{leaderboard, BoardRow};
 use f1_ui::bindings::Act;
 use f1_ui::menu::MenuAction;
 use f1_ui::settings::Settings;
@@ -108,6 +108,7 @@ pub struct App {
     pub timings: Timings,
     /// Simulation steps due since the last frame.
     steps: u32,
+    last_frame: Option<Instant>,
     pointer: Option<Vec2>,
     hand: bool,
     quit: bool,
@@ -195,6 +196,7 @@ impl App {
             auto,
             timings: Timings::default(),
             steps: 0,
+            last_frame: None,
             pointer: None,
             hand: false,
             quit: false,
@@ -372,30 +374,7 @@ impl App {
                 eprintln!("settings not saved: {e}");
             }
         }
-    }
-
-    /// The trackside screen: this circuit's best laps (`lbShow`).
-    fn update_board(&mut self) {
-        let (Some(view), Some(circuit)) = (&mut self.scenery, &self.circuit) else {
-            return;
-        };
-        let s = &self.ui.settings;
-        let mut rows: Vec<BoardRow<'_>> = VehicleId::ALL
-            .iter()
-            .filter_map(|v| {
-                let best = s.best.get(&format!("{}_{}", circuit.track.id, v.key()))?;
-                Some(BoardRow {
-                    name: &s.me.name,
-                    car: s.names.get(v.key()).map_or(v.def().name, String::as_str),
-                    ms: best * 1000.,
-                    me: true,
-                })
-            })
-            .collect();
-        rows.sort_by(|a, b| a.ms.total_cmp(&b.ms));
-        rows.truncate(8);
-        let texture = leaderboard(circuit.track.meta.name, &rows);
-        view.set_board(&mut self.renderer.borrow_mut(), &texture);
+        self.save_records();
     }
 
     fn open_menu(&mut self) {
@@ -571,11 +550,20 @@ impl App {
     fn frame(&mut self) {
         let start = Instant::now();
         let steps = std::mem::take(&mut self.steps).min(MAX_STEPS);
-        let dt = f64::from(steps) * DT;
+        // `main.js` advances the world by the real frame time, 0.05 s at most;
+        // the world runs its own fixed steps inside. Offscreen runs and online
+        // races keep the host's 60 Hz steps.
+        let wall = self
+            .last_frame
+            .replace(start)
+            .map_or(DT, |last| (start - last).as_secs_f64().min(0.05));
+        let fixed = self.auto.as_ref().is_some_and(|a| !a.windowed);
+        let dt = if fixed { f64::from(steps) * DT } else { wall };
         let size = self.info.borrow().size;
         let scale = (size[1] as f32 / 800.).max(1.);
         let css = Vec2::new(size[0] as f32 / scale, size[1] as f32 / scale);
         self.ui.devices.resize(css);
+        self.load_records();
         self.poll_loading();
         self.lan_frame();
         if matches!(self.state, State::Menu) && self.showcase.is_none() {
@@ -674,7 +662,9 @@ impl App {
         self.sound.set_muted(paused);
         // An online race goes on behind the menu.
         let online = w.net.is_some();
-        if paused && !online || steps == 0 {
+        // The host's ticks pace the LAN session; a frame may have none.
+        let due = if online { steps > 0 } else { dt > 0. };
+        if paused && !online || !due {
             return;
         }
         for (n, p) in w.players.iter_mut().enumerate().take(2) {
@@ -688,9 +678,7 @@ impl App {
             if let Some(a) = &mut self.auto {
                 a.drive(w);
             }
-            for _ in 0..steps {
-                w.update(DT);
-            }
+            w.update(dt);
         }
         let events = w.take_events();
         let best_drift = self.ui.settings.drift_best as f64;

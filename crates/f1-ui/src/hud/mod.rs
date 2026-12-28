@@ -485,6 +485,9 @@ fn lap(
     }
     lines.push(l.best.clone());
     lines.extend(l.pole.clone());
+    if let Some((time, name)) = &l.leader {
+        lines.extend([time.clone(), name.clone()]);
+    }
     let widest = lines
         .iter()
         .chain([&l.head])

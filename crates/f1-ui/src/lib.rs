@@ -12,6 +12,7 @@ pub mod input;
 pub mod lan;
 pub mod menu;
 pub mod paint;
+pub mod records;
 pub mod settings;
 
 use bindings::{Act, Bindings};
@@ -99,6 +100,8 @@ pub struct Ui {
     pub menu: Menu,
     pub gui: Gui,
     pub tracks: Vec<TrackInfo>,
+    /// The local leaderboard. The game loads and saves it.
+    pub records: records::Records,
     pub lan: Box<dyn LanBackend>,
     /// Set once the weather system exists; shows its selector.
     pub weather_ready: bool,
@@ -156,6 +159,7 @@ impl Ui {
             menu: Menu::default(),
             gui: Gui::default(),
             tracks: TrackInfo::all(tracks),
+            records: records::Records::new(tracks, None),
             lan: Box::new(NoLan::default()),
             weather_ready: false,
             weather_now: None,
@@ -213,6 +217,7 @@ impl Ui {
             world,
             events,
             &mut self.settings,
+            &mut self.records,
             &self.bindings,
         );
         self.dirty |= out.dirty;
@@ -452,6 +457,7 @@ impl Ui {
                 MenuCtx {
                     settings: &mut self.settings,
                     bindings: &mut self.bindings,
+                    records: &mut self.records,
                     tracks: &self.tracks,
                     track: $track,
                     lan: self.lan.as_mut(),
@@ -557,6 +563,13 @@ impl Ui {
                         &mut hud.hints,
                         step,
                     );
+                    if let Some(lap) = &mut state.lap {
+                        let first = ctx.records.list(&world.track.id, None);
+                        lap.leader = first.first().map(|e| {
+                            let time = menu::fmt(Some(e.record.ms / 1000.));
+                            (format!("리더보드 1위 {time}"), e.record.name.clone())
+                        });
+                    }
                     let now = self.weather_now.filter(|_| world.track.meta.off_road);
                     if let Some(w) = settings::WEATHER.iter().find(|w| Some(w.0) == now) {
                         state.tags.push((w.1.into(), hud::Tag::Plain));

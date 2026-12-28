@@ -7,6 +7,7 @@ use crate::bindings::Bindings;
 use crate::gui::{id, idx, Gui, Id, Kind, Nav};
 use crate::lan::LanBackend;
 use crate::paint::*;
+use crate::records::{grip_note, Records};
 use crate::settings::Settings;
 use f1_core::ai::{self, SpecSheet};
 use f1_core::circuits::circuit;
@@ -127,6 +128,7 @@ pub enum MenuAction {
 pub struct MenuCtx<'a> {
     pub settings: &'a mut Settings,
     pub bindings: &'a mut Bindings,
+    pub records: &'a mut Records,
     pub tracks: &'a [TrackInfo],
     /// The built circuit, for the predicted lap.
     pub track: Option<&'a Track>,
@@ -576,21 +578,11 @@ impl Menu {
         let row_h = dt.height() + dd.height();
         let rows = cells.len().div_ceil(4) as f32;
         let off_button = track_tab && info.dirt > 1.0_f64.min(0.) && car.def().spec.off.is_none();
-        let records = if track_tab {
-            let mut best: Vec<(String, f64)> = s
-                .best
-                .iter()
-                .filter_map(|(k, &t)| {
-                    let (track, car) = k.rsplit_once('_')?;
-                    (track == s.track).then(|| (car.to_string(), t))
-                })
-                .collect();
-            best.sort_by(|a, b| a.1.total_cmp(&b.1));
-            best.truncate(if narrow { 3 } else { 5 });
-            Some(best)
-        } else {
-            None
-        };
+        let records = track_tab.then(|| {
+            let mut top = ctx.records.top(&s.track);
+            top.truncate(if narrow { 3 } else { 5 });
+            top
+        });
         let rec_h = records.as_ref().map_or(0., |r| {
             14. + 30.
                 + 4.
@@ -665,7 +657,7 @@ impl Menu {
         }
         if let Some(records) = records {
             y += 14.;
-            p.text(style(16., 700, WHITE), x, y + 3., Align::Left, "내 기록");
+            p.text(style(16., 700, WHITE), x, y + 3., Align::Left, "리더보드");
             let b = rect(r.right() - px - 80., y, 80., 30.);
             let c = g.control(id("records"), b, false);
             p.fill(
@@ -691,32 +683,45 @@ impl Menu {
                     "아직 기록이 없습니다. 한 바퀴를 끝까지 달리면 여기에 올라갑니다.",
                 );
             }
-            for (i, (car, t)) in records.iter().enumerate() {
+            let first = records.first().map_or(0., |(_, e)| e.record.ms);
+            let column = (inner - 170.).max(0.) * 0.46;
+            for (i, (place, e)) in records.iter().enumerate() {
                 let cy = y + i as f32 * 29.;
-                let name = car_name(ctx.settings, vehicle(car));
+                if e.me {
+                    let row = rect(x - 6., cy, inner + 12., 27.);
+                    p.fill(row, 5., rgba(255, 210, 60, 0.2));
+                }
                 p.text(
                     style(14., 700, grey),
                     x + 12.,
                     cy + 4.,
                     Align::Center,
-                    &(i + 1).to_string(),
+                    &(place + 1).to_string(),
                 );
                 p.clipped(
                     style(14., 700, WHITE),
                     x + 32.,
                     cy + 4.,
-                    inner - 190.,
-                    &name,
+                    column - 8.,
+                    &e.record.name,
+                );
+                let car = car_name(ctx.settings, vehicle(&e.record.car));
+                p.clipped(
+                    style(13., 400, grey),
+                    x + 32. + column,
+                    cy + 5.,
+                    column - 8.,
+                    &format!("{car}{}", grip_note(e.record.grip)),
                 );
                 p.text(
                     style(16., 700, WHITE),
                     x + inner - 70.,
                     cy + 2.5,
                     Align::Right,
-                    &fmt(Some(*t)),
+                    &fmt(Some(e.record.ms / 1000.)),
                 );
                 if i > 0 {
-                    let gap = format!("+{:.3}", t - records[0].1);
+                    let gap = format!("+{:.3}", (e.record.ms - first) / 1000.);
                     p.text(
                         style(13., 500, grey),
                         x + inner,

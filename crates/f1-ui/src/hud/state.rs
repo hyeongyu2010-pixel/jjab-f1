@@ -63,6 +63,8 @@ pub struct LapPanel {
     pub invalid: bool,
     pub best: String,
     pub pole: Option<String>,
+    /// The board's fastest lap and who drove it.
+    pub leader: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -223,6 +225,7 @@ impl HudState {
                     };
                     format!("{label} {}", fmt(Some(w.track.pole)))
                 }),
+                leader: None,
             });
         }
         h.prompts(w, n, car, b, s, hints, dt);

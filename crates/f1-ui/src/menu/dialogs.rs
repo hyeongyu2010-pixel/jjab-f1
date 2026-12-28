@@ -853,7 +853,7 @@ impl Menu {
         track: Option<String>,
         car: usize,
     ) -> Id {
-        let first = self.heading(g, p, ctx, c, "내 기록", true);
+        let first = self.heading(g, p, ctx, c, "리더보드", true);
         let mut track = track.unwrap_or_else(|| ctx.settings.track.clone());
         let mut car = car;
         let tracks = ctx.tracks;
@@ -875,21 +875,21 @@ impl Menu {
                 car = i;
             }
         }
-        let mut list: Vec<(VehicleId, f64)> = CARS
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| car == 0 || car == i + 1)
-            .filter_map(|(_, &v)| {
-                let t = ctx.settings.best.get(&format!("{track}_{}", v.key()))?;
-                Some((v, *t))
-            })
-            .collect();
-        list.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let kind = car
+            .checked_sub(1)
+            .and_then(|i| CARS.get(i))
+            .map(|v| v.key());
+        let mut list = ctx.records.list(&track, kind);
+        list.truncate(100);
         if list.is_empty() {
             c.note(p, "아직 기록이 없습니다.");
         }
-        for (i, &(v, t)) in list.iter().enumerate() {
+        let best = list.first().map_or(0., |e| e.record.ms);
+        for (i, e) in list.iter().enumerate() {
             let r = c.take(36.);
+            if e.me {
+                p.fill(r, 5., rgba(214, 160, 20, 0.24));
+            }
             p.text(
                 style(14., 700, MUTE).num(),
                 r.x + 12.,
@@ -897,22 +897,31 @@ impl Menu {
                 Align::Center,
                 &(i + 1).to_string(),
             );
+            let column = (r.w - 32. - 170.).max(0.) / 2.;
             p.clipped(
                 style(15., 700, INK),
                 r.x + 32.,
                 r.y + 7.,
-                r.w - 220.,
-                &car_name(ctx.settings, v),
+                column - 8.,
+                &e.record.name,
+            );
+            let name = car_name(ctx.settings, vehicle(&e.record.car));
+            p.clipped(
+                style(13., 400, MUTE),
+                r.x + 32. + column,
+                r.y + 8.,
+                column - 8.,
+                &format!("{name}{}", grip_note(e.record.grip)),
             );
             p.text(
                 style(17., 700, INK).num(),
                 r.right() - 80.,
                 r.y + 5.,
                 Align::Right,
-                &fmt(Some(t)),
+                &fmt(Some(e.record.ms / 1000.)),
             );
             if i > 0 {
-                let gap = format!("+{:.3}", t - list[0].1);
+                let gap = format!("+{:.3}", (e.record.ms - best) / 1000.);
                 p.text(
                     style(13., 500, MUTE).num(),
                     r.right(),
@@ -922,6 +931,25 @@ impl Menu {
                 );
             }
             p.fill(rect(r.x, r.bottom() - 1., r.w, 1.), 0., LINE);
+        }
+        c.y += 12.;
+        let row = c.take(44.);
+        let name = ctx.records.name(ctx.settings, false);
+        let mut cells = row.columns(2, 12.);
+        if let Some(cell) = cells.next() {
+            p.text(
+                style(15., 700, INK),
+                cell.x,
+                cell.y + 12.,
+                Align::Left,
+                "기록판 이름",
+            );
+        }
+        if let Some(cell) = cells.next() {
+            if let Some(v) = g.text_field(p, id("lbN"), cell, &name, 12, "") {
+                ctx.records.rename(&v);
+                ctx.dirty = true;
+            }
         }
         c.y += 12.;
         c.note(p, "성능을 바꾼 차와 트랙을 벗어난 랩은 올라가지 않습니다.");
