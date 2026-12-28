@@ -4,6 +4,13 @@ static ALLOCATOR: engine::diagnostics::TrackedAllocator<std::alloc::System> =
 
 #[cfg(any(windows, target_os = "macos"))]
 fn main() -> std::process::ExitCode {
+    // The DirectX shader compiler (FXC) fails on a renderer shader in optimized
+    // builds, so Windows uses Vulkan unless the player asks otherwise.
+    if cfg!(all(windows, not(debug_assertions)))
+        && std::env::var_os("RELAY_GRAPHICS_BACKEND").is_none()
+    {
+        std::env::set_var("RELAY_GRAPHICS_BACKEND", "vulkan");
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
     let result = match args.first().map(String::as_str) {

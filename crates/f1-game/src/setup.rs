@@ -6,7 +6,7 @@ use f1_core::terrain::Terrain;
 use f1_core::track::Track;
 use f1_core::track_data::RawTrack;
 use f1_core::vehicles::{build_spec, Assist, TyreId, VehicleId};
-use f1_core::world::{GameMode, Klass, Pilot, PitChoice, World, WorldOptions};
+use f1_core::world::{GameMode, Klass, Pilot, PitChoice, SecondPlayer, World, WorldOptions};
 use f1_core::{physics::PhysicsContext, world::Rng};
 use f1_scenery as sc;
 use f1_ui::settings::Settings;
@@ -57,6 +57,25 @@ pub fn options(s: &Settings, cheat: bool) -> WorldOptions {
         brow: s.me.face.brow,
         beard: s.me.face.beard,
     });
+    // `main.js`: the second player is DRIVERS[7] with the typed name.
+    let p2 = s.two.on.then(|| {
+        let kind = vehicle(&s.two.car);
+        let mut pilot = Pilot::new(s.two.name.clone(), 2);
+        pilot.team = 3;
+        pilot.face = Some(f1_core::people::DRIVERS[7].face);
+        SecondPlayer {
+            car: kind,
+            spec: if s.two.car == s.car {
+                spec(s, kind)
+            } else {
+                f1_core::vehicles::SpecPatch::EMPTY
+            },
+            tyre,
+            me: pilot,
+            livery: (s.two.car == "f1" || s.two.car == s.car)
+                .then(|| ["#1c55d6", "#f3f5f7", "#ffd21f"].map(String::from)),
+        }
+    });
     WorldOptions {
         mode: match s.mode.as_str() {
             "time" => GameMode::Time,
@@ -101,9 +120,18 @@ pub fn options(s: &Settings, cheat: bool) -> WorldOptions {
             key => TyreId::from_key(key).map_or(PitChoice::Same, PitChoice::Tyre),
         },
         cheat,
-        p2: None,
+        p2,
         tyre_sim: s.tyre_sim,
         warmup_lap: s.warmup_lap,
+    }
+}
+
+/// The settings of a new player: the warm-up lap is an extra, so it is off and
+/// the race starts as the original's does.
+pub fn default_settings() -> Settings {
+    Settings {
+        warmup_lap: false,
+        ..Settings::default()
     }
 }
 
@@ -127,23 +155,12 @@ pub struct Circuit {
 pub struct Built {
     pub circuit: Circuit,
     pub scene: sc::Scene,
-    pub detail: sc::Detail,
 }
 
 /// Progress from the loading thread.
 pub enum Progress {
     Step(&'static str, f32),
     Done(Box<Built>),
-}
-
-pub fn detail(quality: &str) -> sc::Detail {
-    match quality {
-        "low" => sc::Detail::LOW,
-        "mid" => sc::Detail::MID,
-        "ultra" => sc::Detail::ULTRA,
-        "extreme" => sc::Detail::EXTREME,
-        _ => sc::Detail::HIGH,
-    }
 }
 
 /// Build the circuit `id` on a new thread.
@@ -171,7 +188,6 @@ pub fn load(
             let _ = send.send(Progress::Done(Box::new(Built {
                 circuit: Circuit { track, terrain },
                 scene,
-                detail,
             })));
         })
         .map_err(|e| format!("loading thread: {e}"))?;

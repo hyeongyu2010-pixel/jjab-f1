@@ -2,7 +2,8 @@
 
 use crate::app::{create, App};
 use crate::auto::Auto;
-use f1_ui::settings::Settings;
+use crate::setup::default_settings;
+use crate::store::Store;
 
 fn host_error(e: i32) -> String {
     format!("host error {e}")
@@ -10,11 +11,17 @@ fn host_error(e: i32) -> String {
 
 /// Play in a window.
 pub fn play(quality: Option<String>) -> Result<(), String> {
-    let mut settings = Settings::default();
+    // A store that cannot be opened only costs the saved settings.
+    let mut store = Store::open().map_err(|e| eprintln!("{e}")).ok();
+    let mut settings = store
+        .as_mut()
+        .map_or_else(default_settings, Store::settings);
     if quality.is_some() {
         settings.preset = quality;
     }
-    let (mut app, mut audio) = create(App::new(settings, None)?);
+    let mut game = App::new(settings, None)?;
+    game.store = store;
+    let (mut app, mut audio) = create(game);
     engine::host::run(
         &mut app,
         &mut audio,
@@ -25,25 +32,26 @@ pub fn play(quality: Option<String>) -> Result<(), String> {
         },
     )
     .map_err(host_error)?;
+    app.game.save();
     app.game.error.map_or(Ok(()), Err)
 }
 
 /// The engine's `--engine-test` requests, without a window.
 pub fn engine_test() -> std::process::ExitCode {
     engine::testing::command(
-        |_, _| create(App::new(Settings::default(), None).expect("game setup")),
+        |_, _| create(App::new(default_settings(), None).expect("game setup")),
         |app| engine::testing::json!({ "ticks": app.game.ticks }),
     )
 }
 
 /// `--auto <track> <vehicle> <mode> [--seconds N] [--capture-at T png]
 /// [--stats json] [--window] [--camera 0-5] [--size W H] [--quality key]
-/// [--ai N]`. A track of `menu` stays on the main menu of the default track.
+/// [--ai N] [--split lr|tb]`. A track of `menu` stays on the main menu of the default track.
 pub fn auto(args: &[String]) -> Result<(), String> {
     let mut it = args.iter();
     let mut word = |what: &str| it.next().cloned().ok_or(format!("missing {what}"));
     let (track, vehicle, mode) = (word("track")?, word("vehicle")?, word("mode")?);
-    let mut settings = Settings::default();
+    let mut settings = default_settings();
     let mut auto = Auto::default();
     let mut seconds = 15.0f64;
     let mut capture = None;
@@ -74,6 +82,10 @@ pub fn auto(args: &[String]) -> Result<(), String> {
             }
             "--quality" => settings.preset = Some(value()?.clone()),
             "--ai" => settings.n_ai = number(value()?)?,
+            "--split" => {
+                settings.two.on = true;
+                settings.two.split = value()?.clone();
+            }
             _ => return Err(format!("unknown argument {arg}")),
         }
     }

@@ -191,6 +191,13 @@ impl GpuRenderer for Hook {
             frame.encoder.write_timestamp(&t.set, 0);
         }
         let start = Instant::now();
+        {
+            // A loading screen draws no scene: upload the circuit meanwhile.
+            let mut r = self.renderer.borrow_mut();
+            if !r.scene {
+                r.flush_uploads(frame.device, frame.queue);
+            }
+        }
         self.renderer.borrow_mut().render(
             RenderTarget {
                 adapter: frame.adapter,

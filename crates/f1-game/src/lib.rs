@@ -8,9 +8,9 @@ mod auto;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod camera;
 #[cfg(any(windows, target_os = "macos"))]
-mod cars;
-#[cfg(any(windows, target_os = "macos"))]
 pub mod demo;
+#[cfg(any(windows, target_os = "macos"))]
+mod effects;
 #[cfg(any(windows, target_os = "macos"))]
 mod gpu;
 #[cfg(any(windows, target_os = "macos"))]
@@ -20,4 +20,4 @@ mod setup;
 #[cfg(any(windows, target_os = "macos"))]
 mod sound;
 #[cfg(any(windows, target_os = "macos"))]
-mod stage;
+mod store;

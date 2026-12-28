@@ -7,11 +7,11 @@
 
 use crate::auto::Auto;
 use crate::camera::{MenuRig, Orbit, Rig};
-use crate::cars::{Cars, Eye};
+use crate::effects::Effects;
 use crate::gpu::{FrameInfo, Hook};
 use crate::setup::{self, Built, Circuit, Progress};
 use crate::sound::Sound;
-use crate::stage::{self, Stage};
+use crate::store::Store;
 use engine::{
     actions::PhysicalInput,
     audio::{AudioControl, Mixer, Profile},
@@ -21,14 +21,20 @@ use engine::{
     world::World as EngineWorld,
 };
 use f1_core::physics::{Car, STEP};
+use f1_core::track::Track;
 use f1_core::track_data::{all_raw, RawTrack};
+use f1_core::vehicles::VehicleId;
 use f1_core::world::{EventKind, FlyStage, Phase, PlayerMode, World};
+use f1_render as fr;
 use f1_render::glam::DVec3;
 use f1_render::{Quality, Renderer, Split, Vec2};
+use f1_scenery::canvas::{leaderboard, BoardRow};
 use f1_ui::bindings::Act;
 use f1_ui::menu::MenuAction;
 use f1_ui::settings::Settings;
 use f1_ui::{Command, FrameInfo as UiFrame, Output, Screen, Ui};
+use f1_view::scenery::{self, SceneryFrame, SceneryLoader, SceneryView};
+use f1_view::world::{Draw, Eye, WorldView};
 use std::{cell::RefCell, rc::Rc, sync::mpsc, sync::Arc, time::Instant};
 
 /// The original never simulates more than 50 ms in one frame.
@@ -46,11 +52,14 @@ struct Loading {
     text: &'static str,
     progress: f32,
     purpose: Purpose,
+    /// The built circuit on its way into the renderer.
+    install: Option<(Box<Built>, SceneryLoader)>,
 }
 
 struct Race {
     world: World,
-    rig: Rig,
+    /// One camera per player.
+    rigs: [Rig; 2],
     /// `hit > 6` last frame.
     hitting: bool,
     damage: f64,
@@ -78,8 +87,11 @@ pub struct App {
     state: State,
     /// The circuit on screen.
     circuit: Option<Circuit>,
-    stage: Option<Stage>,
-    cars: Cars,
+    scenery: Option<SceneryView>,
+    /// The speed profile the racing line is coloured for.
+    line_profile: Option<Arc<[f32]>>,
+    effects: Option<Effects>,
+    cars: WorldView,
     /// The car standing on the menu's circuit.
     showcase: Option<Box<Car>>,
     menu_rig: MenuRig,
@@ -92,13 +104,33 @@ pub struct App {
     pointer: Option<Vec2>,
     hand: bool,
     quit: bool,
+    /// Where settings and records are kept; automated runs keep nothing.
+    pub store: Option<Store>,
+    /// Tick at which changed settings are written.
+    save_at: Option<u32>,
     /// Camera position of the last race frame.
     ear: DVec3,
-    /// `q.crowd`: how loud a full grandstand is.
-    quality_crowd: f64,
+    quality: Quality,
     random: u64,
     pub ticks: u32,
     pub error: Option<String>,
+}
+
+/// The car player `n` is driving.
+fn car_of(w: &World, n: usize) -> Option<&Car> {
+    w.players.get(n)?.car.and_then(|id| w.car(id))
+}
+
+/// Sky, sun and fog of a circuit (`gfx.setLook`).
+pub fn look(track: &Track) -> fr::Look {
+    let l = &track.meta.look;
+    fr::Look {
+        sun: l.sun.map(|v| v as f32),
+        broken: matches!(l.sky, f1_core::circuits::Sky::Broken),
+        haze: l.haze as f32,
+        fog: l.fog.map(|v| v as f32),
+        grass: l.grass.map(|v| v as f32),
+    }
 }
 
 fn guess_quality(settings: &Settings) -> String {
@@ -121,7 +153,7 @@ impl App {
         let raw = Arc::new(all_raw());
         let sound = Sound::new(&settings);
         let ui = Ui::new(&mut r.canvas, settings, &raw)?;
-        let cars = Cars::new(&mut r);
+        let cars = WorldView::new(&mut r);
         let renderer = Rc::new(RefCell::new(r));
         let info = Rc::new(RefCell::new(FrameInfo {
             size: [1280, 720],
@@ -142,7 +174,9 @@ impl App {
             raw,
             state: State::Menu,
             circuit: None,
-            stage: None,
+            scenery: None,
+            line_profile: None,
+            effects: None,
             cars,
             showcase: None,
             menu_rig: MenuRig::default(),
@@ -154,8 +188,10 @@ impl App {
             pointer: None,
             hand: false,
             quit: false,
+            store: None,
+            save_at: None,
             ear: DVec3::ZERO,
-            quality_crowd: f64::from(quality.crowd),
+            quality,
             random: 0x2545_f491_4f6c_dd1d,
             ticks: 0,
             error: None,
@@ -180,7 +216,7 @@ impl App {
             self.enter(purpose);
             return;
         }
-        let detail = setup::detail(&self.preset());
+        let detail = scenery::detail(&self.quality);
         match setup::load(self.raw.clone(), id, detail) {
             Ok(from) => {
                 self.state = State::Loading(Box::new(Loading {
@@ -188,6 +224,7 @@ impl App {
                     text: "불러오는 중",
                     progress: 0.04,
                     purpose,
+                    install: None,
                 }));
             }
             Err(e) => self.error = Some(e),
@@ -200,7 +237,7 @@ impl App {
         };
         // Offscreen runs must not depend on how fast the thread is.
         let block = self.auto.as_ref().is_some_and(|a| !a.windowed);
-        loop {
+        while l.install.is_none() {
             let message = if block {
                 l.from.recv().map_err(|_| mpsc::TryRecvError::Disconnected)
             } else {
@@ -212,10 +249,13 @@ impl App {
                     l.progress = progress;
                 }
                 Ok(Progress::Done(built)) => {
-                    let purpose = l.purpose;
-                    self.install(*built);
-                    self.enter(purpose);
-                    return;
+                    let mut r = self.renderer.borrow_mut();
+                    if let Some(old) = self.scenery.take() {
+                        old.unload(&mut r);
+                    }
+                    let loader = SceneryLoader::new(&built.scene, &self.quality);
+                    l.text = "화면에 올리기";
+                    l.install = Some((built, loader));
                 }
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -224,17 +264,36 @@ impl App {
                 }
             }
         }
-    }
-
-    fn install(&mut self, built: Built) {
-        let mut r = self.renderer.borrow_mut();
-        if let Some(old) = self.stage.take() {
-            old.remove(&mut r);
+        let Some((built, loader)) = &mut l.install else {
+            return;
+        };
+        let start = Instant::now();
+        loop {
+            let done = loader.step(
+                &mut self.renderer.borrow_mut(),
+                &built.scene,
+                &built.circuit.track,
+            );
+            if done {
+                break;
+            }
+            // Keep the loading screen moving.
+            if !block && start.elapsed().as_millis() >= 8 {
+                l.progress = 0.6 + 0.4 * loader.progress(&built.scene);
+                return;
+            }
         }
-        r.look = stage::look(&built.circuit.track);
-        self.stage = Some(Stage::new(&mut r, built.scene, built.detail));
-        self.circuit = Some(built.circuit);
-        self.showcase = None;
+        let purpose = l.purpose;
+        if let Some((built, loader)) = l.install.take() {
+            let mut r = self.renderer.borrow_mut();
+            r.look = look(&built.circuit.track);
+            self.scenery = Some(loader.finish());
+            self.line_profile = None;
+            self.circuit = Some(built.circuit);
+            self.showcase = None;
+        }
+        self.update_board();
+        self.enter(purpose);
     }
 
     fn enter(&mut self, purpose: Purpose) {
@@ -257,31 +316,72 @@ impl App {
         let world = setup::world(circuit, &self.ui.settings, cheat, seed);
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.ui.begin_race(&world);
-        let mut rig = Rig::default();
-        if world.players[0].mode == PlayerMode::Foot {
-            if let Some(p) = &world.players[0].ped {
-                rig.orbit.yaw = p.ped.yaw;
+        {
+            let mut r = self.renderer.borrow_mut();
+            let dirt = world.track.dirt > 0.;
+            match &mut self.effects {
+                Some(e) if e.dirt == dirt => e.begin(),
+                e => *e = Some(Effects::new(&mut r, &world)),
+            }
+        }
+        let mut rigs = [Rig::default(), Rig::default()];
+        for (rig, player) in rigs.iter_mut().zip(&world.players) {
+            if player.mode == PlayerMode::Foot {
+                if let Some(p) = &player.ped {
+                    rig.orbit.yaw = p.ped.yaw;
+                }
             }
         }
         if let Some(a) = &self.auto {
-            rig.mode = a.camera;
+            rigs[0].mode = a.camera;
         }
         self.sound.begin();
         self.state = State::Race(Box::new(Race {
             world,
-            rig,
+            rigs,
             hitting: false,
             damage: 0.,
         }));
+    }
+
+    /// Write the settings and records now.
+    pub fn save(&mut self) {
+        self.save_at = None;
+        if let Some(store) = &mut self.store {
+            if let Err(e) = self.ui.settings.save(store) {
+                eprintln!("settings not saved: {e}");
+            }
+        }
+    }
+
+    /// The trackside screen: this circuit's best laps (`lbShow`).
+    fn update_board(&mut self) {
+        let (Some(view), Some(circuit)) = (&mut self.scenery, &self.circuit) else {
+            return;
+        };
+        let s = &self.ui.settings;
+        let mut rows: Vec<BoardRow<'_>> = VehicleId::ALL
+            .iter()
+            .filter_map(|v| {
+                let best = s.best.get(&format!("{}_{}", circuit.track.id, v.key()))?;
+                Some(BoardRow {
+                    name: &s.me.name,
+                    car: v.def().name,
+                    ms: best * 1000.,
+                    me: true,
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| a.ms.total_cmp(&b.ms));
+        rows.truncate(8);
+        let texture = leaderboard(circuit.track.meta.name, &rows);
+        view.set_board(&mut self.renderer.borrow_mut(), &texture);
     }
 
     fn open_menu(&mut self) {
         self.ui.end_race();
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.sound.silence();
-        if let Some(s) = &mut self.stage {
-            s.set_lights(&mut self.renderer.borrow_mut(), 0);
-        }
         self.menu_rig.reset();
         self.showcase = None;
         self.state = State::Menu;
@@ -340,7 +440,7 @@ impl App {
                 if let Some(q) = quality {
                     let mut r = self.renderer.borrow_mut();
                     r.set_quality(q);
-                    self.quality_crowd = f64::from(q.crowd);
+                    self.quality = q;
                     r.auto_resolution = s.gfx.as_ref().is_none_or(|g| g.auto);
                 }
             }
@@ -372,7 +472,7 @@ impl App {
                     .get(n)
                     .is_some_and(|p| p.mode == PlayerMode::Drive);
                 match act {
-                    Act::cam => race.rig.next(w.players.len() > 1),
+                    Act::cam => race.rigs[n.min(1)].next(w.players.len() > 1),
                     Act::tyre => {
                         let choice = w.cycle_tyre();
                         self.ui.tyre_message(n, choice);
@@ -380,8 +480,6 @@ impl App {
                     Act::tow => {
                         w.call_tow();
                     }
-                    // N during the warm-up lap goes straight to the grid.
-                    Act::again if w.phase == Phase::Warmup => w.skip_warmup(),
                     Act::again if w.broken() != f1_core::world::Broken::No => return true,
                     Act::enter if w.players[n].tr.is_none() => {
                         if drive {
@@ -404,7 +502,7 @@ impl App {
                     Act::reset if w.phase != Phase::Grid => {
                         if let Some(id) = car {
                             w.reset(id);
-                            race.rig.cut();
+                            race.rigs[n.min(1)].cut();
                         }
                     }
                     Act::jump => w.players[n].input.jump = true,
@@ -417,6 +515,7 @@ impl App {
                     _ => {}
                 }
             }
+            Command::SkipWarmup => w.skip_warmup(),
             Command::Fsd(level) => {
                 w.fsd_cmd(level);
             }
@@ -487,13 +586,18 @@ impl App {
                     world: &race.world,
                     names: &[],
                     feed: &[],
-                    yaw: [race.rig.orbit.yaw; 2],
+                    yaw: race.rigs.each_ref().map(|r| r.orbit.yaw),
                 },
                 frame,
             ),
         };
         drop(r);
         self.hand = output.hand;
+        if output.settings_changed {
+            self.update_board();
+            // A dragged slider changes the settings every frame.
+            self.save_at.get_or_insert(self.ticks.wrapping_add(60));
+        }
         let mut again = false;
         for c in &output.commands {
             again |= self.command(c);
@@ -547,25 +651,25 @@ impl App {
         self.ui.world_events(w, &events);
         for e in &events {
             match &e.kind {
-                EventKind::Cut => race.rig.cut(),
+                EventKind::Cut => race.rigs.iter_mut().for_each(Rig::cut),
                 EventKind::Fly { stage } => match stage {
-                    FlyStage::Takeoff => race.rig.shake = race.rig.shake.max(0.3),
-                    FlyStage::Touchdown => race.rig.shake = race.rig.shake.max(0.22),
+                    FlyStage::Takeoff => race.rigs[0].shake = race.rigs[0].shake.max(0.3),
+                    FlyStage::Touchdown => race.rigs[0].shake = race.rigs[0].shake.max(0.22),
                     FlyStage::Approach => {}
                 },
                 EventKind::Nitro { level } => {
-                    race.rig.shake = race.rig.shake.max(0.12 + *level as f64 * 0.06);
+                    race.rigs[0].shake = race.rigs[0].shake.max(0.12 + *level as f64 * 0.06);
                 }
                 EventKind::Bump { .. } => race.damage = (race.damage + 0.4).min(0.8),
-                EventKind::Robbed { .. } => race.rig.shake = 0.5,
-                EventKind::Enter { .. } => race.rig.cut(),
+                EventKind::Robbed { .. } => race.rigs[0].shake = 0.5,
+                EventKind::Enter { .. } => race.rigs.iter_mut().for_each(Rig::cut),
                 EventKind::Exit | EventKind::Bail => {
                     let car = w.last.and_then(|id| w.car(id));
                     if let Some(c) = car {
-                        race.rig.orbit.yaw = f1_core::jsmath::atan2(c.r[2], c.r[8]);
-                        race.rig.orbit.pitch = 0.16;
+                        race.rigs[0].orbit.yaw = f1_core::jsmath::atan2(c.r[2], c.r[8]);
+                        race.rigs[0].orbit.pitch = 0.16;
                     }
-                    race.rig.cut();
+                    race.rigs[0].cut();
                 }
                 _ => {}
             }
@@ -580,26 +684,8 @@ impl App {
             return;
         };
         let w = &race.world;
-        let rig = &mut race.rig;
         let dt = if paused { 0. } else { dt };
-        let driving = w.players[0].mode == PlayerMode::Drive;
-        if let Some(d) = drag.filter(|d| d.length_squared() > 0.) {
-            rig.orbit.drag(f64::from(d.x), f64::from(d.y));
-        }
-        let [lx, ly] = output.controls[0].look;
-        rig.orbit.stick(lx, ly, dt, driving);
-        let car = w.players[0].car.and_then(|id| w.car(id));
-        let mut warp = 0.;
-        if let Some(c) = car {
-            let t = ((c.speed - 60.) / 200.).clamp(0., 1.);
-            warp = t * t * (3. - 2. * t) * 0.12 + 0.16 * (c.nitro / 0.35).min(1.);
-            if c.hit > 6. && !race.hitting {
-                race.damage = (c.hit * 0.02).min(0.5);
-                rig.shake = (c.hit * 0.06).min(1.);
-            }
-            race.hitting = c.hit > 6.;
-        }
-        let eye = car.map_or([0., 0.9, 0.], |c| self.cars.eye(c.id));
+        let count = w.players.len().min(2);
         let seed = &mut self.random;
         let mut random = || {
             *seed ^= *seed << 13;
@@ -607,46 +693,124 @@ impl App {
             *seed ^= *seed << 17;
             (*seed >> 11) as f64 / (1u64 << 53) as f64 - 0.5
         };
-        let mut view = rig.update(
-            w,
-            crate::camera::Input {
-                dt,
-                player: 0,
-                look_back: output.controls[0].look_back,
-                dragging: drag.is_some(),
-                eye,
-                random: &mut random,
-            },
-        );
-        view.damage = race.damage as f32;
-        view.warp = warp as f32;
-        view.fade = 1. - w.tow.as_ref().map_or(0., |t| t.fade) as f32;
-        let eyes = [Eye {
-            position: view.camera.position,
-            inside: rig.inside(w, 0),
-        }];
-        self.ear = view.camera.position;
-        let crowd = stands(w, view.camera.position) * self.quality_crowd;
-        self.sound
-            .update(w, &view.camera, eyes[0].inside || rig.mode == 2, crowd);
+        let mut views = Vec::with_capacity(count);
+        let mut eyes = Vec::with_capacity(count);
+        let mut inside = false;
+        for n in 0..count {
+            let rig = &mut race.rigs[n];
+            // The pointer turns the first player's camera only.
+            let drag = drag.filter(|_| n == 0);
+            if let Some(d) = drag.filter(|d| d.length_squared() > 0.) {
+                rig.orbit.drag(f64::from(d.x), f64::from(d.y));
+            }
+            let [lx, ly] = output.controls[n].look;
+            let driving = w.players[n].mode == PlayerMode::Drive;
+            rig.orbit.stick(lx, ly, dt, driving);
+            let car = w.players[n].car.and_then(|id| w.car(id));
+            let mut warp = 0.;
+            if let Some(c) = car {
+                let t = ((c.speed - 60.) / 200.).clamp(0., 1.);
+                warp = t * t * (3. - 2. * t) * 0.12 + 0.16 * (c.nitro / 0.35).min(1.);
+                if n == 0 {
+                    if c.hit > 6. && !race.hitting {
+                        race.damage = (c.hit * 0.02).min(0.5);
+                        rig.shake = (c.hit * 0.06).min(1.);
+                    }
+                    race.hitting = c.hit > 6.;
+                }
+            }
+            let eye = car.map_or([0., 0.9, 0.], |c| self.cars.eye(c.id));
+            let mut view = rig.update(
+                w,
+                crate::camera::Input {
+                    dt,
+                    player: n,
+                    look_back: output.controls[n].look_back,
+                    dragging: drag.is_some(),
+                    eye,
+                    random: &mut random,
+                },
+            );
+            if n == 0 {
+                view.damage = race.damage as f32;
+            }
+            view.warp = warp as f32;
+            view.fade = 1. - w.tow.as_ref().map_or(0., |t| t.fade) as f32;
+            eyes.push(Eye {
+                camera: view.camera,
+                inside: rig.inside(w, n),
+            });
+            inside |= n == 0 && (eyes[0].inside || rig.mode == 2);
+            views.push(view);
+        }
+        self.ear = eyes[0].camera.position;
+        let crowd = stands(w, self.ear) * f64::from(self.quality.crowd);
+        self.sound.update(w, &views[0].camera, inside, crowd);
+        let positions: Vec<DVec3> = eyes.iter().map(|e| e.camera.position).collect();
         let mut r = self.renderer.borrow_mut();
         r.scene = true;
-        r.split = Split::None;
-        r.views.clear();
-        r.views.push(view);
-        if let Some(stage) = &mut self.stage {
-            stage.lights(&mut r, w);
-            stage.draw(&mut r, &w.track, &[eyes[0].position], dt);
+        r.split = match count {
+            2 if self.ui.settings.two.split == "tb" => Split::TopBottom,
+            2 => Split::LeftRight,
+            _ => Split::None,
+        };
+        r.views = views;
+        let cameras: Vec<_> = r.views.iter().map(|v| v.camera).collect();
+        if let Some(view) = &mut self.scenery {
+            let mut lines = [None; 2];
+            if self.ui.settings.assist.line {
+                for (line, player) in lines.iter_mut().zip(&w.players) {
+                    let car = player.car.and_then(|id| w.car(id));
+                    *line =
+                        car.map(|c| [c.v_f.max(0.) as f32, (c.loc.i as f64 * w.track.ds) as f32]);
+                }
+            }
+            if let Some(p) = w.players.first() {
+                let same = self
+                    .line_profile
+                    .as_ref()
+                    .is_some_and(|old| Arc::ptr_eq(old, &p.prof));
+                if !same {
+                    view.set_line_speeds(&mut r, &p.prof);
+                    self.line_profile = Some(p.prof.clone());
+                }
+            }
+            // The big map's destination, until the car arrives.
+            let beacon = car_of(w, 0)
+                .and_then(|c| w.entry(c.id))
+                .and_then(|e| e.ap.as_ref())
+                .filter(|a| !a.arr)
+                .and_then(|a| a.dest)
+                .map(|d| DVec3::new(d.x, d.y, d.z));
+            let frame = SceneryFrame {
+                dt: dt as f32,
+                cameras: &cameras,
+                lines,
+                lights: w.lights,
+                beacon,
+                aim: None,
+            };
+            view.update(&mut r, &w.track, &frame);
         }
         let colors = self.ui.settings.col.clone();
-        self.cars.draw(&mut r, w, &eyes, &colors, dt);
+        let draw = Draw {
+            eyes: &eyes,
+            colors: &colors,
+            dt,
+            alpha: 1.,
+        };
+        self.cars.draw(&mut r, w, &draw);
+        if let Some(effects) = &mut self.effects {
+            effects.step(w, &positions, dt as f32, self.quality.particles);
+            effects.draw(&mut r);
+        }
     }
 
     fn draw_menu(&mut self, dt: f64, drag: Option<Vec2>) {
         let width = self.ui.devices.size.x;
         let mut r = self.renderer.borrow_mut();
         r.split = Split::None;
-        let (Some(stage), Some(circuit)) = (&mut self.stage, &self.circuit) else {
+        let (Some(scenery), Some(circuit)) = (&mut self.scenery, &self.circuit) else {
             r.scene = false;
             return;
         };
@@ -661,7 +825,12 @@ impl App {
         r.scene = true;
         r.views.clear();
         r.views.push(view);
-        stage.draw(&mut r, &circuit.track, &[camera], dt);
+        let frame = SceneryFrame {
+            dt: dt as f32,
+            cameras: &[r.views[0].camera],
+            ..Default::default()
+        };
+        scenery.update(&mut r, &circuit.track, &frame);
         let colors = self.ui.settings.col.clone();
         self.cars.showcase(&mut r, car, &colors, camera, dt);
     }
@@ -675,6 +844,9 @@ impl Game for App {
         self.sound.pump(audio);
         self.steps += 1;
         self.ticks = self.ticks.wrapping_add(1);
+        if self.save_at.is_some_and(|at| self.ticks >= at) {
+            self.save();
+        }
         if self.error.is_some() {
             Flow::Error
         } else if self.quit {
