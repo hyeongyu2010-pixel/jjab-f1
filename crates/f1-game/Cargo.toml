@@ -10,3 +10,6 @@ only_2d = false
 
 [dependencies]
 engine = { workspace = true, features = ["3d", "host", "testing"] }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+f1-render = { path = "../f1-render" }

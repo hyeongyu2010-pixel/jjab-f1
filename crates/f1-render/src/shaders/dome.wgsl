@@ -1,0 +1,37 @@
+// sky.js DOME_FS, drawn as a full-screen triangle behind the opaque scene.
+@group(0) @binding(5) var sky_map: texture_2d<f32>;
+@group(0) @binding(6) var sky_sampler: sampler;
+
+struct DomeOut {
+    @builtin(position) clip: vec4f,
+    @location(0) ndc: vec2f,
+}
+
+@vertex
+fn vs_dome(@builtin(vertex_index) i: u32) -> DomeOut {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
+    // Depth 0 is the far plane with reversed depth.
+    return DomeOut(vec4f(p, 0.0, 1.0), p);
+}
+
+fn sky_color(d: vec3f, disc: bool) -> vec3f {
+    let uv = vec2f(atan2(d.z, d.x) / 6.2831853 + 0.5, sqrt(max(d.y, 0.0)));
+    let s = textureSampleLevel(sky_map, sky_sampler, uv, 0.0);
+    var c = s.rgb;
+    let mu = dot(d, g.sun.xyz);
+    if disc {
+        c += vec3f(1.0, 0.93, 0.82) * s.a * s.a
+            * (smoothstep(0.99996, 0.999975, mu) * 160.0 + pow(max(mu, 0.0), 2600.0) * 5.0 + pow(max(mu, 0.0), 320.0) * 0.5);
+    }
+    if d.y < 0.0 {
+        c = mix(c, g.ground.rgb, smoothstep(0.0, 0.05, -d.y));
+    }
+    return c;
+}
+
+@fragment
+fn fs_dome(i: DomeOut) -> @location(0) vec4f {
+    // The unprojected point is already relative to the camera.
+    let p = g.inv_view_proj * vec4f(i.ndc, 1.0, 1.0);
+    return vec4f(sky_color(normalize(p.xyz / p.w), true), 1.0);
+}

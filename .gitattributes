@@ -7,3 +7,5 @@
 .gitattributes text eol=lf
 # 원본 게임의 데이터를 바이트 그대로 보관한다.
 assets/tracks.json -text
+*.patch -text
+*.sh text eol=lf

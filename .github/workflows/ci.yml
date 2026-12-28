@@ -1,0 +1,29 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - if: runner.os == 'Windows'
+        run: ./scripts/setup-engine.ps1
+      - if: runner.os != 'Windows'
+        run: sh scripts/setup-engine.sh
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: cargo build --workspace
+      - run: cargo test --workspace

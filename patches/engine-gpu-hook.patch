@@ -1,0 +1,833 @@
+diff --git a/crates/engine/Cargo.toml b/crates/engine/Cargo.toml
+index d538111..4b8eda8 100644
+--- a/crates/engine/Cargo.toml
++++ b/crates/engine/Cargo.toml
+@@ -31,4 +31,9 @@ raw-window-handle = { version = "0.6", optional = true }
+ wgpu = { version = "31", optional = true, default-features = false, features = ["std", "dx12", "vulkan", "wgsl"] }
+ 
++[target.'cfg(target_os = "macos")'.dependencies]
++png = { version = "0.18", optional = true }
++pollster = { version = "1", optional = true }
++wgpu = { version = "31", optional = true, default-features = false, features = ["std", "metal", "wgsl"] }
++
+ [build-dependencies]
+ cc = "1"
+diff --git a/crates/engine/src/gpu.rs b/crates/engine/src/gpu.rs
+new file mode 100644
+index 0000000..5dc0ebd
+--- /dev/null
++++ b/crates/engine/src/gpu.rs
+@@ -0,0 +1,49 @@
++//! Optional game-supplied wgpu renderer (Windows and macOS hosts).
++//! The host owns the device, window and frame target. The renderer draws into
++//! the target before the overlay is composited, so captures include its output.
++use std::{cell::RefCell, rc::Rc};
++pub use wgpu;
++
++/// One engine frame. `target` already holds the clear color (and the built-in
++/// 3D world, if the picture has one).
++pub struct GpuFrame<'a> {
++    pub adapter: &'a wgpu::Adapter,
++    pub device: &'a wgpu::Device,
++    pub queue: &'a wgpu::Queue,
++    /// Submitted by the host after the overlay pass.
++    pub encoder: &'a mut wgpu::CommandEncoder,
++    pub target: &'a wgpu::TextureView,
++    pub format: wgpu::TextureFormat,
++    pub size: [u32; 2],
++    pub frame_index: u64,
++}
++
++pub trait GpuRenderer {
++    /// Extra device features. Those the adapter lacks are dropped.
++    fn features(&self, _adapter: &wgpu::Adapter) -> wgpu::Features {
++        wgpu::Features::empty()
++    }
++    /// Adjust the device limits. `base` is what the engine would request.
++    fn limits(&self, _adapter: &wgpu::Adapter, base: wgpu::Limits) -> wgpu::Limits {
++        base
++    }
++    /// A new device was created. Drop resources that belong to an older one.
++    fn device_created(&mut self) {}
++    fn render(&mut self, frame: GpuFrame<'_>) -> Result<(), String>;
++}
++
++/// The renderer is borrowed mutably only while a frame is drawn, never during
++/// `Application::update` or `Application::picture`.
++pub type SharedGpuRenderer = Rc<RefCell<dyn GpuRenderer>>;
++
++std::thread_local! {
++    static CURRENT: RefCell<Option<SharedGpuRenderer>> = const { RefCell::new(None) };
++}
++
++pub(crate) fn install(renderer: Option<SharedGpuRenderer>) {
++    CURRENT.set(renderer);
++}
++
++pub(crate) fn current() -> Option<SharedGpuRenderer> {
++    CURRENT.with_borrow(Clone::clone)
++}
+diff --git a/crates/engine/src/host.rs b/crates/engine/src/host.rs
+index 6c8d7d2..09e38e2 100644
+--- a/crates/engine/src/host.rs
++++ b/crates/engine/src/host.rs
+@@ -489,4 +489,9 @@ pub trait Application {
+     }
+     fn picture(&self) -> Picture<'_>;
++    /// A game-owned wgpu renderer, asked for once before the host starts.
++    #[cfg(all(feature = "host", any(windows, target_os = "macos")))]
++    fn gpu_renderer(&mut self) -> Option<crate::gpu::SharedGpuRenderer> {
++        None
++    }
+ }
+ /// Native display policy. EDR is selected on a capable Mac display. Switch
+@@ -652,4 +657,8 @@ mod native {
+         include!("windows_render.rs");
+     }
++    #[cfg(target_os = "macos")]
++    mod mac_gpu {
++        include!("mac_gpu.rs");
++    }
+     use audio::AudioRenderer;
+     use core::{
+@@ -964,4 +973,8 @@ mod native {
+         #[cfg(windows)]
+         crate::windows_gpu::reset_backend();
++        #[cfg(any(windows, target_os = "macos"))]
++        crate::gpu::install(game.gpu_renderer());
++        #[cfg(target_os = "macos")]
++        mac_gpu::register();
+         #[cfg(not(target_os = "macos"))]
+         // SAFETY: two disjoint, uniquely borrowed contexts remain alive across all callbacks.
+@@ -977,4 +990,6 @@ mod native {
+             unsafe { engine_host_run_with_resolution(&app, &raw, &mut stats, width, height) }
+         };
++        #[cfg(any(windows, target_os = "macos"))]
++        crate::gpu::install(None);
+         if result == 0 {
+             Ok(stats)
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 58d760f..05e0c90 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -1,4 +1,7 @@
+ //! Shared game-facing SDK. Time and input originate at the host boundary.
+-#![cfg_attr(not(any(feature = "std", all(windows, feature = "host"))), no_std)]
++#![cfg_attr(
++    not(any(feature = "std", all(any(windows, target_os = "macos"), feature = "host"))),
++    no_std
++)]
+ #![deny(unsafe_op_in_unsafe_fn)]
+ extern crate alloc;
+@@ -11,4 +14,6 @@ pub use scene;
+ pub mod assets;
+ pub mod diagnostics;
++#[cfg(all(any(windows, target_os = "macos"), feature = "host"))]
++pub mod gpu;
+ pub mod graphics;
+ pub mod host;
+@@ -33,5 +38,5 @@ pub mod ui;
+ #[cfg(all(feature = "host", target_family = "wasm"))]
+ mod web;
+-#[cfg(all(windows, feature = "host"))]
++#[cfg(all(any(windows, target_os = "macos"), feature = "host"))]
+ mod windows_gpu;
+ #[cfg(all(windows, feature = "host", feature = "3d"))]
+diff --git a/crates/engine/src/mac_gpu.rs b/crates/engine/src/mac_gpu.rs
+new file mode 100644
+index 0000000..90b5b84
+--- /dev/null
++++ b/crates/engine/src/mac_gpu.rs
+@@ -0,0 +1,146 @@
++// Frames for a game-owned wgpu renderer on macOS. When one is installed the
++// Objective-C host hands its CAMetalLayer and frame packet here instead of
++// drawing with MacRenderer.
++use super::Frame;
++use crate::windows_gpu::{Backend, FrameExtent, WindowsGpu};
++use core::{
++    cell::RefCell,
++    ffi::{c_char, c_void, CStr},
++    ptr, slice,
++};
++
++#[repr(C)]
++struct Hook {
++    draw: unsafe extern "C" fn(*mut c_void, *const Frame, u32, u32, u32, u32, u64) -> i32,
++    capture: unsafe extern "C" fn(*const c_char) -> i32,
++    drop: extern "C" fn(),
++}
++
++static HOOK: Hook = Hook {
++    draw,
++    capture,
++    drop: release,
++};
++
++unsafe extern "C" {
++    fn engine_host_set_gpu_hook(hook: *const Hook);
++}
++
++pub(super) fn register() {
++    let hook = if crate::gpu::current().is_some() {
++        &HOOK as *const Hook
++    } else {
++        ptr::null()
++    };
++    // SAFETY: the table is static and the host runs on this thread.
++    unsafe { engine_host_set_gpu_hook(hook) };
++}
++
++struct State {
++    gpu: WindowsGpu,
++    extent: [u32; 2],
++}
++
++std::thread_local! {
++    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
++}
++
++/// A null layer renders offscreen.
++unsafe extern "C" fn draw(
++    layer: *mut c_void,
++    frame: *const Frame,
++    client_width: u32,
++    client_height: u32,
++    width: u32,
++    height: u32,
++    frame_index: u64,
++) -> i32 {
++    // SAFETY: the host lends one frame packet for this call.
++    let Some(frame) = (unsafe { frame.as_ref() }) else {
++        return -1;
++    };
++    let result = STATE.with_borrow_mut(|state| -> Result<(), String> {
++        let state = match state {
++            Some(state) => state,
++            None => {
++                let gpu = if layer.is_null() {
++                    WindowsGpu::headless(Backend::Auto)?
++                } else {
++                    // SAFETY: the window's layer outlives the host run.
++                    unsafe { WindowsGpu::new(layer, Backend::Auto)? }
++                };
++                state.insert(State {
++                    gpu,
++                    extent: [width, height],
++                })
++            }
++        };
++        let overlay = if frame.rgba.is_null() {
++            None
++        } else {
++            let len = frame.width as usize * frame.height as usize * 4;
++            // SAFETY: the picture is borrowed until the next update.
++            let bytes = unsafe { slice::from_raw_parts(frame.rgba, len) };
++            Some((bytes, frame.width, frame.height))
++        };
++        #[cfg(feature = "3d")]
++        let clear = frame.scene.clear_rgb;
++        #[cfg(not(feature = "3d"))]
++        let clear = [0.0; 3];
++        state.extent = [width, height];
++        state.gpu.present(
++            overlay,
++            clear,
++            FrameExtent {
++                render: [width, height],
++                client: [client_width, client_height],
++                fit: true,
++            },
++            frame_index,
++        )
++    });
++    report(result)
++}
++
++unsafe extern "C" fn capture(path: *const c_char) -> i32 {
++    if path.is_null() {
++        return -1;
++    }
++    // SAFETY: the host passes a NUL-terminated path.
++    let path = unsafe { CStr::from_ptr(path) };
++    report(STATE.with_borrow(|state| {
++        let state = state
++            .as_ref()
++            .ok_or("capture requested before a frame was rendered")?;
++        write_png(path, state.extent, &state.gpu.capture_rgba()?)
++    }))
++}
++
++extern "C" fn release() {
++    STATE.set(None);
++}
++
++fn write_png(path: &CStr, [width, height]: [u32; 2], rgba: &[u8]) -> Result<(), String> {
++    let write = || -> Result<(), Box<dyn std::error::Error>> {
++        let file = std::io::BufWriter::new(std::fs::File::create(path.to_str()?)?);
++        let mut encoder = png::Encoder::new(file, width, height);
++        encoder.set_color(png::ColorType::Rgba);
++        encoder.set_depth(png::BitDepth::Eight);
++        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
++        let mut writer = encoder.write_header()?;
++        writer.write_image_data(rgba)?;
++        writer.finish()?;
++        Ok(())
++    };
++    write().map_err(|error| error.to_string())
++}
++
++fn report(result: Result<(), String>) -> i32 {
++    match result {
++        Ok(()) => 0,
++        Err(error) => {
++            eprintln!("macOS wgpu renderer: {error}");
++            -1
++        }
++    }
++}
+diff --git a/crates/engine/src/runtime.rs b/crates/engine/src/runtime.rs
+index 56d801c..00c3fc6 100644
+--- a/crates/engine/src/runtime.rs
++++ b/crates/engine/src/runtime.rs
+@@ -73,4 +73,9 @@ pub trait Game {
+         Picture::default()
+     }
++    /// See `Application::gpu_renderer`.
++    #[cfg(all(feature = "host", any(windows, target_os = "macos")))]
++    fn gpu_renderer(&mut self) -> Option<crate::gpu::SharedGpuRenderer> {
++        None
++    }
+     /// Return the cursor to display in the game window on Windows and macOS.
+     fn cursor(&self) -> Cursor {
+@@ -493,4 +498,8 @@ impl<G: Game> Application for Runtime<G> {
+         self.game.render_resolution()
+     }
++    #[cfg(all(feature = "host", any(windows, target_os = "macos")))]
++    fn gpu_renderer(&mut self) -> Option<crate::gpu::SharedGpuRenderer> {
++        self.game.gpu_renderer()
++    }
+     fn picture(&self) -> Picture<'_> {
+         if !self.rendering {
+diff --git a/crates/engine/src/windows_gpu.rs b/crates/engine/src/windows_gpu.rs
+index c7e5e7b..653a296 100644
+--- a/crates/engine/src/windows_gpu.rs
++++ b/crates/engine/src/windows_gpu.rs
+@@ -1,9 +1,19 @@
+ use crate::host::FrameSample;
+-#[cfg(feature = "3d")]
++#[cfg(all(windows, feature = "3d"))]
+ use crate::windows_world::{WorldFrame, WorldRenderer};
+-use core::{cell::Cell, ffi::c_void, num::NonZeroIsize};
++use crate::gpu::{GpuFrame, SharedGpuRenderer};
++use core::{cell::Cell, ffi::c_void};
++#[cfg(windows)]
++use core::num::NonZeroIsize;
++#[cfg(windows)]
+ use raw_window_handle::{
+     RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
+ };
++
++/// What a surface is created from: an HWND, or a CAMetalLayer on macOS.
++#[cfg(windows)]
++type SurfaceHandle = Win32WindowHandle;
++#[cfg(target_os = "macos")]
++type SurfaceHandle = core::ptr::NonNull<c_void>;
+ use std::sync::{
+     atomic::{AtomicU8, Ordering},
+@@ -16,4 +26,5 @@ std::thread_local! {
+ }
+ 
++#[cfg(windows)]
+ pub(crate) fn active_backend() -> Option<&'static str> {
+     ACTIVE_BACKEND.get()
+@@ -24,4 +35,5 @@ pub(crate) fn reset_backend() {
+ }
+ 
++#[cfg(windows)]
+ #[link(name = "kernel32")]
+ unsafe extern "system" {
+@@ -70,5 +82,7 @@ fn blit_unorm(input: VertexOutput) -> @location(0) vec4<f32> {
+ pub(crate) enum Backend {
+     Auto,
++    #[cfg(windows)]
+     Vulkan,
++    #[cfg(windows)]
+     Direct3d12,
+ }
+@@ -115,7 +129,10 @@ struct GpuTimings {
+ 
+ pub(crate) struct WindowsGpu {
+-    surface: wgpu::Surface<'static>,
++    /// `None` renders offscreen.
++    surface: Option<wgpu::Surface<'static>>,
+     instance: wgpu::Instance,
+-    window: Win32WindowHandle,
++    window: Option<SurfaceHandle>,
++    adapter: wgpu::Adapter,
++    hook: Option<SharedGpuRenderer>,
+     device: wgpu::Device,
+     queue: wgpu::Queue,
+@@ -125,5 +142,5 @@ pub(crate) struct WindowsGpu {
+     target: Option<ColorImage>,
+     overlay: Option<ColorImage>,
+-    #[cfg(feature = "3d")]
++    #[cfg(all(windows, feature = "3d"))]
+     world: WorldRenderer,
+     timings: Option<GpuTimings>,
+@@ -134,4 +151,5 @@ impl WindowsGpu {
+     /// The HWND must have been created by this module's executable and must remain
+     /// valid on the calling thread until this renderer is dropped.
++    #[cfg(windows)]
+     pub(crate) unsafe fn new(hwnd: *mut c_void, backend: Backend) -> Result<Self, String> {
+         reset_backend();
+@@ -143,10 +161,31 @@ impl WindowsGpu {
+             return Err("could not obtain the Windows instance handle".into());
+         }
++        unsafe { Self::open_backend(Some(window), backend) }
++    }
+ 
++    /// The layer must outlive this renderer and be used from this thread.
++    #[cfg(target_os = "macos")]
++    pub(crate) unsafe fn new(layer: *mut c_void, backend: Backend) -> Result<Self, String> {
++        let layer = core::ptr::NonNull::new(layer).ok_or("invalid Metal layer")?;
++        unsafe { Self::open_backend(Some(layer), backend) }
++    }
++
++    pub(crate) fn headless(backend: Backend) -> Result<Self, String> {
++        // SAFETY: no surface is created.
++        unsafe { Self::open_backend(None, backend) }
++    }
++
++    unsafe fn open_backend(
++        window: Option<SurfaceHandle>,
++        backend: Backend,
++    ) -> Result<Self, String> {
+         match backend {
++            #[cfg(windows)]
+             Backend::Vulkan => unsafe { Self::open(window, wgpu::Backends::VULKAN) }
+                 .map_err(|error| format!("Vulkan: {error}")),
++            #[cfg(windows)]
+             Backend::Direct3d12 => unsafe { Self::open(window, wgpu::Backends::DX12) }
+                 .map_err(|error| format!("Direct3D 12: {error}")),
++            #[cfg(windows)]
+             Backend::Auto => match unsafe { Self::open(window, wgpu::Backends::DX12) } {
+                 Ok(gpu) => Ok(gpu),
+@@ -157,53 +196,84 @@ impl WindowsGpu {
+                 }
+             },
++            #[cfg(target_os = "macos")]
++            Backend::Auto => unsafe { Self::open(window, wgpu::Backends::METAL) }
++                .map_err(|error| format!("Metal: {error}")),
+         }
+     }
+ 
+-    unsafe fn open(window: Win32WindowHandle, backends: wgpu::Backends) -> Result<Self, String> {
++    unsafe fn open(
++        window: Option<SurfaceHandle>,
++        backends: wgpu::Backends,
++    ) -> Result<Self, String> {
+         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
+         descriptor.backends = backends;
+         descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Auto;
+         let instance = wgpu::Instance::new(descriptor);
+-        let surface = unsafe { create_surface(&instance, window) }?;
++        let surface = window
++            .map(|window| unsafe { create_surface(&instance, window) })
++            .transpose()?;
+         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+-            compatible_surface: Some(&surface),
++            compatible_surface: surface.as_ref(),
+             ..Default::default()
+         }))
+         .map_err(|error| format!("could not find a compatible graphics adapter: {error}"))?;
+ 
+-        let capabilities = surface.get_capabilities(&adapter);
+-        let mut config = surface
+-            .get_default_config(&adapter, 1, 1)
+-            .ok_or("the adapter cannot present to the window")?;
+-        config.format = capabilities
+-            .formats
+-            .iter()
+-            .find(|format| format.has_srgb_suffix())
+-            .or_else(|| {
+-                capabilities.formats.iter().find(|format| {
+-                    matches!(
+-                        format,
+-                        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm
+-                    )
++        let mut config = wgpu::SurfaceConfiguration {
++            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
++            format: FRAME_FORMAT,
++            color_space: wgpu::SurfaceColorSpace::Auto,
++            width: 1,
++            height: 1,
++            present_mode: wgpu::PresentMode::Fifo,
++            desired_maximum_frame_latency: 2,
++            alpha_mode: wgpu::CompositeAlphaMode::Auto,
++            view_formats: Vec::new(),
++        };
++        if let Some(surface) = &surface {
++            let capabilities = surface.get_capabilities(&adapter);
++            config = surface
++                .get_default_config(&adapter, 1, 1)
++                .ok_or("the adapter cannot present to the window")?;
++            config.format = capabilities
++                .formats
++                .iter()
++                .find(|format| format.has_srgb_suffix())
++                .or_else(|| {
++                    capabilities.formats.iter().find(|format| {
++                        matches!(
++                            format,
++                            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Bgra8Unorm
++                        )
++                    })
+                 })
+-            })
+-            .copied()
+-            .ok_or("the adapter has no compatible SDR surface format")?;
+-        config.present_mode = wgpu::PresentMode::Fifo;
+-
++                .copied()
++                .ok_or("the adapter has no compatible SDR surface format")?;
++            config.present_mode = wgpu::PresentMode::Fifo;
++        }
++        let hook = crate::gpu::current();
+         let timestamp_features =
+             wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+         let can_timestamp = adapter.features().contains(timestamp_features);
++        let mut required_limits = wgpu::Limits::default().using_resolution(adapter.limits());
++        let mut required_features = if can_timestamp {
++            timestamp_features
++        } else {
++            wgpu::Features::empty()
++        };
++        if let Some(hook) = &hook {
++            let hook = hook.borrow();
++            required_features |= hook.features(&adapter) & adapter.features();
++            required_limits = hook.limits(&adapter, required_limits);
++        }
+         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+             label: Some("Relay Windows display"),
+-            required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+-            required_features: if can_timestamp {
+-                timestamp_features
+-            } else {
+-                wgpu::Features::empty()
+-            },
++            required_limits,
++            required_features,
+             ..Default::default()
+         }))
+         .map_err(|error| format!("could not create graphics device: {error}"))?;
++        if let Some(hook) = &hook {
++            hook.borrow_mut().device_created();
++        }
+         let error = Arc::new(Mutex::new(None));
+         let uncaptured = Arc::clone(&error);
+@@ -224,5 +294,5 @@ impl WindowsGpu {
+ 
+         let display = DisplayPipelines::new(&device, config.format);
+-        #[cfg(feature = "3d")]
++        #[cfg(all(windows, feature = "3d"))]
+         let world = WorldRenderer::new(&device, &queue, FRAME_FORMAT);
+         let period_ns = f64::from(queue.get_timestamp_period());
+@@ -249,4 +319,6 @@ impl WindowsGpu {
+             instance,
+             window,
++            adapter,
++            hook,
+             device,
+             queue,
+@@ -256,5 +328,5 @@ impl WindowsGpu {
+             target: None,
+             overlay: None,
+-            #[cfg(feature = "3d")]
++            #[cfg(all(windows, feature = "3d"))]
+             world,
+             timings,
+@@ -267,5 +339,5 @@ impl WindowsGpu {
+         overlay: Option<(&[u8], u32, u32)>,
+         clear_rgb: [f32; 3],
+-        #[cfg(feature = "3d")] scene: Option<&WorldFrame<'_>>,
++        #[cfg(all(windows, feature = "3d"))] scene: Option<&WorldFrame<'_>>,
+         extent: FrameExtent,
+         frame_index: u64,
+@@ -288,37 +360,5 @@ impl WindowsGpu {
+             ));
+         }
+-        if self.needs_configure
+-            || (self.config.width, self.config.height) != (window_width, window_height)
+-        {
+-            self.config.width = window_width;
+-            self.config.height = window_height;
+-            self.surface.configure(&self.device, &self.config);
+-            self.check_error()?;
+-            self.needs_configure = false;
+-        }
+-
+-        let surface_frame = match self.surface.get_current_texture() {
+-            wgpu::CurrentSurfaceTexture::Success(frame) => Some(frame),
+-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
+-                self.needs_configure = true;
+-                Some(frame)
+-            }
+-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => None,
+-            wgpu::CurrentSurfaceTexture::Outdated => {
+-                self.needs_configure = true;
+-                None
+-            }
+-            wgpu::CurrentSurfaceTexture::Lost => {
+-                self.check_error()?;
+-                // The host keeps the HWND alive until this renderer is dropped.
+-                self.surface = unsafe { create_surface(&self.instance, self.window) }?;
+-                self.needs_configure = true;
+-                None
+-            }
+-            wgpu::CurrentSurfaceTexture::Validation => {
+-                self.check_error()?;
+-                return Err("could not acquire a graphics surface texture".into());
+-            }
+-        };
++        let surface_frame = self.acquire([window_width, window_height])?;
+ 
+         let target = color_image(
+@@ -337,5 +377,5 @@ impl WindowsGpu {
+             .and_then(|timings| timings.begin(&mut encoder));
+ 
+-        #[cfg(feature = "3d")]
++        #[cfg(all(windows, feature = "3d"))]
+         let has_world = if let Some(world) = scene {
+             self.world.draw(
+@@ -351,7 +391,30 @@ impl WindowsGpu {
+             false
+         };
+-        #[cfg(not(feature = "3d"))]
++        #[cfg(not(all(windows, feature = "3d")))]
+         let has_world = false;
+ 
++        let has_world = if let Some(hook) = self.hook.clone() {
++            if !has_world {
++                color_pass(
++                    &mut encoder,
++                    &target.view,
++                    wgpu::LoadOp::Clear(linear_color(clear_rgb)),
++                );
++            }
++            hook.borrow_mut().render(GpuFrame {
++                adapter: &self.adapter,
++                device: &self.device,
++                queue: &self.queue,
++                encoder: &mut encoder,
++                target: &target.view,
++                format: FRAME_FORMAT,
++                size: [width, height],
++                frame_index,
++            })?;
++            true
++        } else {
++            has_world
++        };
++
+         if let Some((rgba, overlay_width, overlay_height)) = overlay {
+             if overlay_width == 0
+@@ -424,7 +487,58 @@ impl WindowsGpu {
+             self.queue.present(frame);
+         }
++        // Offscreen there is no vsync to bound the queue or a per-frame
++        // collection from the host, so finish each frame here.
++        if self.surface.is_none() {
++            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
++            if let Some(timings) = &mut self.timings {
++                timings.collect(&self.device, &mut []);
++            }
++        }
+         self.check_error()
+     }
+ 
++    fn acquire(&mut self, size: [u32; 2]) -> Result<Option<wgpu::SurfaceTexture>, String> {
++        if self.surface.is_none() {
++            return Ok(None);
++        }
++        if self.needs_configure || [self.config.width, self.config.height] != size {
++            [self.config.width, self.config.height] = size;
++            if let Some(surface) = &self.surface {
++                surface.configure(&self.device, &self.config);
++            }
++            self.check_error()?;
++            self.needs_configure = false;
++        }
++        let Some(surface) = &self.surface else {
++            return Ok(None);
++        };
++        Ok(match surface.get_current_texture() {
++            wgpu::CurrentSurfaceTexture::Success(frame) => Some(frame),
++            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
++                self.needs_configure = true;
++                Some(frame)
++            }
++            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => None,
++            wgpu::CurrentSurfaceTexture::Outdated => {
++                self.needs_configure = true;
++                None
++            }
++            wgpu::CurrentSurfaceTexture::Lost => {
++                self.check_error()?;
++                // The host keeps the window alive until this renderer is dropped.
++                self.surface = self
++                    .window
++                    .map(|window| unsafe { create_surface(&self.instance, window) })
++                    .transpose()?;
++                self.needs_configure = true;
++                None
++            }
++            wgpu::CurrentSurfaceTexture::Validation => {
++                self.check_error()?;
++                return Err("could not acquire a graphics surface texture".into());
++            }
++        })
++    }
++
+     pub(crate) fn capture_rgba(&self) -> Result<Vec<u8>, String> {
+         self.check_error()?;
+@@ -730,4 +844,18 @@ fn color_image<'a>(
+ }
+ 
++#[cfg(target_os = "macos")]
++unsafe fn create_surface(
++    instance: &wgpu::Instance,
++    layer: SurfaceHandle,
++) -> Result<wgpu::Surface<'static>, String> {
++    unsafe {
++        instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
++            layer.as_ptr(),
++        ))
++    }
++    .map_err(|error| format!("could not create graphics surface: {error}"))
++}
++
++#[cfg(windows)]
+ unsafe fn create_surface(
+     instance: &wgpu::Instance,
+diff --git a/crates/engine/src/windows_render.rs b/crates/engine/src/windows_render.rs
+index 3a15435..73b9050 100644
+--- a/crates/engine/src/windows_render.rs
++++ b/crates/engine/src/windows_render.rs
+@@ -33,8 +33,10 @@ impl Renderer {
+             Err(error) => return Err(error.to_string()),
+         };
+-        let gpu = if hwnd.is_null() {
+-            None
+-        } else {
++        let gpu = if !hwnd.is_null() {
+             Some(unsafe { WindowsGpu::new(hwnd, backend)? })
++        } else if crate::gpu::current().is_some() {
++            Some(WindowsGpu::headless(backend)?)
++        } else {
++            None
+         };
+         let mut rgba = Vec::new();
+diff --git a/platform/macos/engine_host.m b/platform/macos/engine_host.m
+index d148eae..98bfc4c 100644
+--- a/platform/macos/engine_host.m
++++ b/platform/macos/engine_host.m
+@@ -86,4 +86,14 @@ static uint32_t ui_extent(NSSize size) {
+ }
+ 
++// A game-owned wgpu renderer installed by the Rust side. NULL keeps MacRenderer.
++typedef struct EngineGpuHook {
++    int32_t (*draw)(void *layer, const EngineFrame *frame, uint32_t client_width,
++                    uint32_t client_height, uint32_t width, uint32_t height, uint64_t index);
++    int32_t (*capture)(const char *path);
++    void (*drop)(void);
++} EngineGpuHook;
++static const EngineGpuHook *gpuHook;
++void engine_host_set_gpu_hook(const EngineGpuHook *hook) { gpuHook = hook; }
++
+ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options, EngineStats *stats,
+                              MacRenderer *renderer, MacTiming *cpu, MacClock clock,
+@@ -110,5 +120,8 @@ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options,
+             uint64_t updateNS = sample ? mac_now_ns(clock) - start : 0;
+             if (result <= 0) return result;
+-            if (![renderer submitFrame:&frame drawable:nil width:options->width height:options->height
++            if (gpuHook) {
++                if (gpuHook->draw(NULL, &frame, options->width, options->height, options->width,
++                                  options->height, stats->frames) < 0) return HostRenderError;
++            } else if (![renderer submitFrame:&frame drawable:nil width:options->width height:options->height
+                             keepCapture:YES outputMode:stats->output_mode headroom:stats->headroom
+                                  options:options index:stats->frames]) return HostRenderError;
+@@ -116,5 +129,7 @@ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options,
+                          start - wall, updateNS);
+             if ((png || pfm) && options->capture_frame_plus_one == stats->frames) {
+-                if (![renderer writePNG:png pfm:pfm peak:&stats->peak_linear]) return HostCaptureError;
++                if (gpuHook) {
++                    if (png && gpuHook->capture(png.fileSystemRepresentation) < 0) return HostCaptureError;
++                } else if (![renderer writePNG:png pfm:pfm peak:&stats->peak_linear]) return HostCaptureError;
+             }
+             if (app->mix) {
+@@ -879,4 +894,5 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+         uint64_t waitNS = 0;
+         id<CAMetalDrawable> drawable = nil;
++        CGSize hookSize = CGSizeZero;
+         if (!_suspended && !_quitRequested) {
+             uint64_t waitStart = mac_now_ns(_clock);
+@@ -892,9 +908,13 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+                 if (size.width >= 1 && size.height >= 1 && size.width <= 16384 && size.height <= 16384) {
+                     CGSize pixelSize = CGSizeMake(round(size.width), round(size.height));
+-                    if (!CGSizeEqualToSize(_layer.drawableSize, pixelSize)) _layer.drawableSize = pixelSize;
+-                    waitStart = mac_now_ns(_clock);
+-                    drawable = [_layer nextDrawable];
+-                    waitNS += mac_now_ns(_clock) - waitStart;
+-                    if (drawable.texture.pixelFormat != _layer.pixelFormat) drawable = nil;
++                    if (gpuHook) {
++                        hookSize = pixelSize;  // wgpu owns the layer's drawables.
++                    } else {
++                        if (!CGSizeEqualToSize(_layer.drawableSize, pixelSize)) _layer.drawableSize = pixelSize;
++                        waitStart = mac_now_ns(_clock);
++                        drawable = [_layer nextDrawable];
++                        waitNS += mac_now_ns(_clock) - waitStart;
++                        if (drawable.texture.pixelFormat != _layer.pixelFormat) drawable = nil;
++                    }
+                 }
+             }
+@@ -908,9 +928,10 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+         uint32_t count = _eventCount;
+         _eventCount = 0;
+-        EngineSample *sample = drawable ? mac_sample(_options, _stats->frames) : NULL;
++        BOOL presenting = drawable != nil || hookSize.width > 0;
++        EngineSample *sample = presenting ? mac_sample(_options, _stats->frames) : NULL;
+         uint64_t start = mac_now_ns(_clock);
+         MacGameView *previousCursorView = cursorUpdateView;
+         cursorUpdateView = _options->offscreen ? nil : _view;
+-        int32_t result = _app->update(_app->game, start, _events, count, drawable != nil, &frame);
++        int32_t result = _app->update(_app->game, start, _events, count, presenting, &frame);
+         cursorUpdateView = previousCursorView;
+         uint64_t updateNS = sample ? mac_now_ns(_clock) - start : 0;
+@@ -927,7 +948,15 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+             }
+         }
+-        if (!drawable) return;
++        if (!presenting) return;
+         renderSize = _view.renderSize;
+-        if (![_renderer submitFrame:&frame drawable:drawable
++        if (gpuHook) {
++            if (gpuHook->draw((__bridge void *)_layer, &frame,
++                              (uint32_t)hookSize.width, (uint32_t)hookSize.height,
++                              (uint32_t)(renderSize.width ?: hookSize.width),
++                              (uint32_t)(renderSize.height ?: hookSize.height), _stats->frames) < 0) {
++                [self stopWithResult:HostRenderError];
++                return;
++            }
++        } else if (![_renderer submitFrame:&frame drawable:drawable
+                               width:renderSize.width ? (NSUInteger)renderSize.width : drawable.texture.width
+                              height:renderSize.height ? (NSUInteger)renderSize.height : drawable.texture.height
+@@ -1170,6 +1199,9 @@ int32_t engine_host_run_with_resolution(const EngineApp *app, const EngineOption
+             if (options->offscreen == 1 && options->capture_frame_plus_one) {
+                 if (stats->frames < options->capture_frame_plus_one) result = HostCaptureError;
++            } else if (gpuHook) {
++                if (png && gpuHook->capture(png.fileSystemRepresentation) < 0) result = HostCaptureError;
+             } else if (![renderer writePNG:png pfm:pfm peak:&stats->peak_linear]) result = HostCaptureError;
+         }
++        if (gpuHook) gpuHook->drop();
+         mac_timing_percentiles(&cpu, &stats->cpu_p95_ns, &stats->cpu_p99_ns);
+         mac_timing_percentiles(&gpu, &stats->gpu_p95_ns, &stats->gpu_p99_ns);

@@ -2,6 +2,11 @@
 //! 엔진 UI로 그린 제목만 있다. 엔진의 `examples/alpine`, `examples/ui-gallery`,
 //! `examples/observatory`의 구성을 따른다.
 
+#[cfg(any(windows, target_os = "macos"))]
+pub mod demo;
+#[cfg(any(windows, target_os = "macos"))]
+mod gpu;
+
 use engine::{
     audio::{AudioControl, AudioRenderer, Mixer, Profile},
     graphics::{rgb, Canvas},

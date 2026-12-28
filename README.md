@@ -22,7 +22,7 @@
 - Visual Studio C++ 빌드 도구와 Windows SDK
 - Zig 0.17.x (`PATH`에 추가하거나 환경 변수 `ZIG`에 실행 파일 경로 지정)
 
-Zig는 엔진을 빌드할 때 필요합니다. 엔진은 Cargo git 의존성으로 특정 커밋에 고정되어 있어 따로 받지 않아도 됩니다.
+Zig는 엔진을 빌드할 때 필요합니다. 빌드 전에 `scripts/setup-engine.ps1`(Windows) 또는 `sh scripts/setup-engine.sh`(macOS)를 한 번 실행해 고정 커밋의 엔진을 `vendor/engine`에 받고 패치를 적용합니다.
 
 ## 빌드와 실행
 
