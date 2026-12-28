@@ -4,6 +4,7 @@ use crate::cars::{CarLook, CarView, Frame, Garage};
 use crate::crew::Crew;
 use crate::people::{DriverLook, HumanView, People};
 use crate::ropes::{RopeAssets, RopeView};
+use crate::weather::WeatherView;
 use f1_core::ped::Ped;
 use f1_core::physics::Car;
 use f1_core::terrain::Terrain;
@@ -71,6 +72,7 @@ pub struct WorldView {
     /// The player standing beside the car in the menu (`stageDriver`).
     staged: Option<(DriverLook, HumanView)>,
     stage_time: f64,
+    weather: WeatherView,
 }
 
 impl WorldView {
@@ -87,6 +89,7 @@ impl WorldView {
             crew: Crew::default(),
             staged: None,
             stage_time: 0.0,
+            weather: WeatherView::default(),
         }
     }
 
@@ -110,6 +113,7 @@ impl WorldView {
         }
         self.aim_time = [0.0; 2];
         r.probe = None;
+        self.weather.clear(r);
     }
 
     /// The driver's eye of a car, for the cockpit and hood cameras.
@@ -229,6 +233,9 @@ impl WorldView {
         self.draw_players(r, world, d);
         self.draw_walkers(r, world, d);
         self.draw_ropes(r, world, d);
+        let cars = &self.cars;
+        self.weather
+            .draw(r, world, d, |id| cars.get(&id).map(CarView::root));
         if world.options.mode != GameMode::Time {
             let count = r.quality().npc;
             let eyes: Vec<DVec3> = d.eyes.iter().map(|e| e.camera.position).collect();

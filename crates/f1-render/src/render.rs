@@ -1,4 +1,5 @@
 //! Frame submission: uploads, culling, batching and the passes.
+use crate::atmosphere::{self, WeatherMap};
 use crate::camera::{cascades, Cascade, Frustum, MAX_CASCADES};
 use crate::canvas::CanvasGpu;
 use crate::gpu::{ground_color, Globals, Gpu, DEPTH, HDR};
@@ -216,6 +217,7 @@ pub(crate) struct State {
     sky: Option<SkyState>,
     shadow: Option<ShadowMap>,
     probe: Option<Probe>,
+    weather_map: Option<WeatherMap>,
     /// Globals of the six cube faces, then of the views that sample the cube.
     probe_binds: Vec<wgpu::BindGroup>,
     targets: Option<Targets>,
@@ -291,6 +293,7 @@ impl State {
             sky: None,
             shadow: None,
             probe: None,
+            weather_map: None,
             probe_binds: Vec::new(),
             targets: None,
             views: Vec::new(),
@@ -931,6 +934,14 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
         });
         state.views.clear();
     }
+    if std::mem::take(&mut r.redecorate) {
+        state.pipelines.clear();
+        state.modules.clear();
+    }
+    if atmosphere::upload(gpu, r.atmosphere.as_ref(), &mut state.weather_map) {
+        state.views.clear();
+    }
+    let weather = state.weather_map.as_ref().map_or(&gpu.black, |m| &m.view);
     let level = Probe::level(q.reflections);
     if level == 0 || r.probe.is_none() {
         if state.probe.take().is_some() {
@@ -964,7 +975,7 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
                 let map = if i == 0 { shadow } else { &gpu.no_shadow };
                 let cube = state.probe.as_ref().filter(|_| i == 0);
                 let cube = cube.map_or(&gpu.no_probe, |p| &p.cube);
-                gpu.globals_bind(buffer, map, &sky.env, &sky.panorama, cube)
+                gpu.globals_bind(buffer, map, &sky.env, &sky.panorama, cube, weather)
             })
             .collect();
         state.views.push(ViewState {
@@ -981,7 +992,8 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
             p.globals
                 .iter()
                 .map(|buffer| {
-                    gpu.globals_bind(buffer, shadow, &sky.env, &sky.panorama, &gpu.no_probe)
+                    let (env, sky) = (&sky.env, &sky.panorama);
+                    gpu.globals_bind(buffer, shadow, env, sky, &gpu.no_probe, weather)
                 })
                 .collect()
         });
@@ -1063,6 +1075,7 @@ fn globals(
         g.cascade[i] = [c.breaks[0], c.breaks[1], c.normal_bias, 0.];
         g.shadow_matrix[i] = c.matrix.to_cols_array_2d();
     }
+    atmosphere::apply(r.atmosphere.as_ref(), &mut g);
     g
 }
 
@@ -1347,6 +1360,8 @@ fn frame(
                     .shaders
                     .get(key.shader as usize)
                     .map_or("", String::as_str);
+                let decorated = r.decorator.and_then(|decorate| decorate(hooks));
+                let hooks = decorated.as_deref().unwrap_or(hooks);
                 let source = crate::shaders::mesh_module(hooks, key.extra, key.skin);
                 let module = state.gpu.shader("mesh", source);
                 state.modules.insert(module_key, module);
@@ -1498,7 +1513,12 @@ fn frame(
                     ray,
                     (camera.fov.to_radians() * 0.5).tan(),
                 ],
-                f: [aspect, samples as f32, 0., 0.],
+                f: [
+                    aspect,
+                    samples as f32,
+                    r.atmosphere.as_ref().map_or(0., |a| a.overcast),
+                    0.,
+                ],
             };
             let vs = &state.views[i];
             state

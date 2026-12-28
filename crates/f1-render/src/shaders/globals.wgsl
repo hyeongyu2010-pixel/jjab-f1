@@ -14,5 +14,7 @@ struct Globals {
     shadow: vec4f,      // cascade count, camera near, shadow far, map size
     cascade: array<vec4f, 4>,       // start, end, normal bias
     shadow_matrix: array<mat4x4f, 4>,
+    weather: vec4f,     // snow, wet, overcast, ground map rows
+    wind: vec4f,        // wind x, z, visibility
 }
 @group(0) @binding(0) var<uniform> g: Globals;

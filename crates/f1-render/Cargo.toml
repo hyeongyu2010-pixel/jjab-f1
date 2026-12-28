@@ -15,4 +15,5 @@ lyon_tessellation = "1"
 naga = { version = "31", features = ["wgsl-in"] }
 # tests/pipelines.rs compiles every shader with FXC as a release build does.
 pollster = "1"
+f1-view = { path = "../f1-view" }
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "dx12"] }

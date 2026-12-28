@@ -33,5 +33,11 @@ fn sky_color(d: vec3f, disc: bool) -> vec3f {
 fn fs_dome(i: DomeOut) -> @location(0) vec4f {
     // The unprojected point is already relative to the camera.
     let p = g.inv_view_proj * vec4f(i.ndc, 1.0, 1.0);
-    return vec4f(sky_color(normalize(p.xyz / p.w), true), 1.0);
+    let d = normalize(p.xyz / p.w);
+    var c = sky_color(d, g.weather.z < 0.5);
+    // an overcast sky keeps the clouds' shapes, without their colour
+    let lum = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+    let grey = vec3f(0.24, 0.26, 0.29) + lum * 0.45;
+    c = mix(c, mix(grey, g.fog_color.rgb, 1.0 - smoothstep(0.0, 0.35, d.y)), g.weather.z);
+    return vec4f(c, 1.0);
 }

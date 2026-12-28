@@ -15,3 +15,4 @@ wgpu = "31"
 pollster = "1"
 png = "0.18"
 serde_json = { workspace = true }
+naga = { version = "31", features = ["wgsl-in"] }

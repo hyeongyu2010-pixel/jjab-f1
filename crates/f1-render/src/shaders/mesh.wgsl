@@ -8,6 +8,8 @@
 @group(0) @binding(4) var env_sampler: sampler;
 // The reflection cube of `Renderer::probe`, valid when g.fog_sun.w is 1.
 @group(0) @binding(7) var probe_map: texture_cube<f32>;
+// The ground condition cells of `Renderer::atmosphere`.
+@group(0) @binding(8) var weather_map: texture_2d<f32>;
 
 struct MaterialU {
     color: vec4f,

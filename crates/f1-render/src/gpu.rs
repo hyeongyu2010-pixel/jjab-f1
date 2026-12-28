@@ -23,6 +23,10 @@ pub(crate) struct Globals {
     pub shadow: [f32; 4],
     pub cascade: [[f32; 4]; 4],
     pub shadow_matrix: [[[f32; 4]; 4]; 4],
+    /// snow, wet, overcast, ground map rows
+    pub weather: [f32; 4],
+    /// wind x, z, visibility
+    pub wind: [f32; 4],
 }
 
 /// Sky dome ground: the grass color mixed toward grey, as `setLook`.
@@ -116,6 +120,7 @@ impl Gpu {
                 entry(5, fragment, texture(FLOAT, Dim::D2)),
                 entry(6, fragment, FILTERING),
                 entry(7, fragment, texture(FLOAT, Dim::Cube)),
+                entry(8, fragment, texture(FLOAT, Dim::D2)),
             ],
         });
         let mut material = vec![entry(0, both, UNIFORM)];
@@ -257,6 +262,7 @@ impl Gpu {
         env: &wgpu::TextureView,
         sky: &wgpu::TextureView,
         probe: &wgpu::TextureView,
+        weather: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         use wgpu::BindingResource as R;
         let resources = [
@@ -268,6 +274,7 @@ impl Gpu {
             R::TextureView(sky),
             R::Sampler(&self.sky_sampler),
             R::TextureView(probe),
+            R::TextureView(weather),
         ];
         let entries: Vec<_> = resources
             .into_iter()
@@ -292,7 +299,14 @@ impl Gpu {
             ground: ground_color(look),
             ..Zeroable::zeroed()
         });
-        self.globals_bind(&buffer, &self.no_shadow, &self.white, sky, &self.no_probe)
+        self.globals_bind(
+            &buffer,
+            &self.no_shadow,
+            &self.white,
+            sky,
+            &self.no_probe,
+            &self.black,
+        )
     }
 
     pub fn shader(&self, label: &str, source: impl Into<Cow<'static, str>>) -> wgpu::ShaderModule {

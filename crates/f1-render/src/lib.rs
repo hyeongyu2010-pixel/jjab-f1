@@ -8,6 +8,7 @@
 //! World positions are `f64`. Everything sent to the GPU is relative to the
 //! camera of the view being drawn, so large worlds do not jitter. Keep mesh
 //! vertices small (local to the chunk) and put the offset in the transform.
+mod atmosphere;
 pub mod camera;
 pub mod canvas;
 pub mod fx;
@@ -22,6 +23,7 @@ mod scene;
 pub mod shaders;
 pub mod sky;
 
+pub use atmosphere::{Atmosphere, MAP_WIDTH};
 pub use camera::Camera;
 pub use canvas::{Canvas2d, Color, FontId, ImageId, LineCap, LineJoin, Paint, PathBuilder};
 pub use glam::{self, DMat4, DVec3, Mat4, Vec2, Vec3, Vec4};
@@ -130,6 +132,8 @@ impl Marks {
     }
 }
 
+pub type ShaderDecorator = fn(&str) -> Option<String>;
+
 pub struct Renderer {
     /// Set to time the passes of the next frame.
     pub marks: Option<Marks>,
@@ -147,6 +151,10 @@ pub struct Renderer {
     /// Centre of the reflection cube (the player's car), when the quality
     /// preset has reflections.
     pub probe: Option<DVec3>,
+    /// The weather; `None` renders the clear sky as ever.
+    pub atmosphere: Option<Atmosphere>,
+    pub(crate) decorator: Option<ShaderDecorator>,
+    pub(crate) redecorate: bool,
     /// One view, or two for split screen.
     pub views: Vec<View>,
     pub split: Split,
@@ -185,6 +193,9 @@ impl Renderer {
             set_draws: Vec::new(),
             bones: Vec::new(),
             probe: None,
+            atmosphere: None,
+            decorator: None,
+            redecorate: false,
             views: vec![View::default()],
             split: Split::None,
             look: Look::default(),
@@ -197,6 +208,16 @@ impl Renderer {
             time: 0.,
             stats: Stats::default(),
             state: None,
+        }
+    }
+
+    /// Rewrites shader hooks before they are compiled (weather variants):
+    /// given a shader's hooks, return others or `None` to keep them. Changing
+    /// it on or off rebuilds the pipelines on the next frame.
+    pub fn set_shader_decorator(&mut self, decorator: Option<ShaderDecorator>) {
+        if self.decorator.is_some() != decorator.is_some() {
+            self.decorator = decorator;
+            self.redecorate = true;
         }
     }
 

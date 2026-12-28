@@ -264,6 +264,9 @@ fn fs_out(i: VsOut) -> @location(0) vec4f {
     c += textureSampleLevel(t_b, lin, p, 0.0).rgb * 0.085;
     if u.b.y > 0.5 { c += textureSampleLevel(t_ry, lin, p, 0.0).rgb * vec3f(1.0, 0.86, 0.66) * 0.16; }
     c *= 1.0 - dot(c0, c0) * 0.55;
+    // weather grade: less colour, a little colder (nothing when f.z is 0)
+    c = mix(c, vec3f(dot(c, vec3f(0.2126, 0.7152, 0.0722))), u.f.z * 0.3);
+    c *= mix(vec3f(1.0), vec3f(0.94, 0.99, 1.07), u.f.z);
     c = agx(c * u.c.w, u.b.z);
     c += vec3f(u.a.w) * vec3f(1.0, 0.95, 0.85);
     let dmg = u.c.y;

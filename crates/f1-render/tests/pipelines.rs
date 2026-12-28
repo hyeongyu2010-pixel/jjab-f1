@@ -23,6 +23,21 @@ fn hooks() -> Vec<(String, String)> {
             found.push((name, std::fs::read_to_string(&path).expect("hook")));
         }
     }
+    // and the weather variants, with their own shaders
+    let weather: Vec<_> = found
+        .iter()
+        .filter_map(|(name, source)| {
+            let variant = f1_view::weather::decorate(source)?;
+            Some((format!("weather {name}"), variant))
+        })
+        .collect();
+    found.extend(weather);
+    for (name, source) in [
+        ("precip", include_str!("../../f1-view/src/shaders/precip.wgsl")),
+        ("beam", include_str!("../../f1-view/src/shaders/beam.wgsl")),
+    ] {
+        found.push((name.into(), source.into()));
+    }
     found.push(("particles".into(), f1_render::fx::PARTICLE_HOOKS.into()));
     found.push(("lines".into(), f1_render::fx::LINE_HOOKS.into()));
     found
