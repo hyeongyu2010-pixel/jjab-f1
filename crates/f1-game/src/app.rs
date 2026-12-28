@@ -37,6 +37,9 @@ use f1_view::scenery::{self, SceneryFrame, SceneryLoader, SceneryView};
 use f1_view::world::{Draw, Eye, WorldView};
 use std::{cell::RefCell, rc::Rc, sync::mpsc, sync::Arc, time::Instant};
 
+#[path = "lan.rs"]
+pub(crate) mod lan;
+
 /// The original never simulates more than 50 ms in one frame.
 const MAX_STEPS: u32 = 3;
 const DT: f64 = 1. / 60.;
@@ -44,7 +47,11 @@ const DT: f64 = 1. / 60.;
 #[derive(Clone, Copy, PartialEq)]
 enum Purpose {
     Menu,
-    Race { cheat: bool },
+    Race {
+        cheat: bool,
+    },
+    /// A LAN race.
+    Net,
 }
 
 struct Loading {
@@ -111,6 +118,7 @@ pub struct App {
     /// Camera position of the last race frame.
     ear: DVec3,
     quality: Quality,
+    lan: lan::Link,
     random: u64,
     pub ticks: u32,
     pub error: Option<String>,
@@ -152,7 +160,9 @@ impl App {
         } && auto.as_ref().is_none_or(|a| a.windowed);
         let raw = Arc::new(all_raw());
         let sound = Sound::new(&settings);
-        let ui = Ui::new(&mut r.canvas, settings, &raw)?;
+        let mut ui = Ui::new(&mut r.canvas, settings, &raw)?;
+        let script = auto.as_ref().and_then(|a| a.lan.clone());
+        let lan = lan::Link::new(&mut ui, script);
         let cars = WorldView::new(&mut r);
         let renderer = Rc::new(RefCell::new(r));
         let info = Rc::new(RefCell::new(FrameInfo {
@@ -192,6 +202,7 @@ impl App {
             save_at: None,
             ear: DVec3::ZERO,
             quality,
+            lan,
             random: 0x2545_f491_4f6c_dd1d,
             ticks: 0,
             error: None,
@@ -211,7 +222,10 @@ impl App {
 
     /// Show the circuit of the settings, building it first if needed.
     fn load(&mut self, purpose: Purpose) {
-        let id = self.ui.settings.track.clone();
+        self.load_track(self.ui.settings.track.clone(), purpose);
+    }
+
+    fn load_track(&mut self, id: String, purpose: Purpose) {
         if self.circuit.as_ref().is_some_and(|c| c.track.id == id) {
             self.enter(purpose);
             return;
@@ -236,7 +250,7 @@ impl App {
             return;
         };
         // Offscreen runs must not depend on how fast the thread is.
-        let block = self.auto.as_ref().is_some_and(|a| !a.windowed);
+        let block = self.auto.as_ref().is_some_and(|a| !a.windowed) && !self.lan.scripted();
         while l.install.is_none() {
             let message = if block {
                 l.from.recv().map_err(|_| mpsc::TryRecvError::Disconnected)
@@ -300,6 +314,7 @@ impl App {
         match purpose {
             Purpose::Menu => self.open_menu(),
             Purpose::Race { cheat } => self.start(cheat),
+            Purpose::Net => self.lan_enter(),
         }
     }
 
@@ -314,6 +329,11 @@ impl App {
             |_| 1,
         );
         let world = setup::world(circuit, &self.ui.settings, cheat, seed);
+        self.begin(world);
+    }
+
+    /// Put a new world on screen.
+    fn begin(&mut self, world: World) {
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.ui.begin_race(&world);
         {
@@ -382,6 +402,7 @@ impl App {
         self.ui.end_race();
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.sound.silence();
+        self.lan.tags.clear();
         self.menu_rig.reset();
         self.showcase = None;
         self.state = State::Menu;
@@ -413,8 +434,11 @@ impl App {
             // The runtime sends this when the window loses focus.
             if e == UiInput::Cancel {
                 let auto = self.auto.is_some();
-                if matches!(self.state, State::Race(_)) && !auto {
-                    self.ui.pause(false, false);
+                if let State::Race(race) = &self.state {
+                    if !auto {
+                        let online = race.world.net.is_some();
+                        self.ui.pause(online, online && self.lan.host());
+                    }
                 }
             }
             self.ui.devices.ui(e);
@@ -425,8 +449,15 @@ impl App {
         match action {
             MenuAction::Start => self.load(Purpose::Race { cheat: false }),
             MenuAction::StartCheat => self.load(Purpose::Race { cheat: true }),
-            MenuAction::Restart => self.load(Purpose::Race { cheat: false }),
-            MenuAction::Quit => self.open_menu(),
+            MenuAction::Restart => match &mut self.state {
+                // Online the race goes on; only my car is new.
+                State::Race(race) if race.world.net.is_some() => race.world.respawn(),
+                _ => self.load(Purpose::Race { cheat: false }),
+            },
+            MenuAction::Quit => {
+                self.lan_leave_race();
+                self.open_menu();
+            }
             MenuAction::TrackChanged => self.load(Purpose::Menu),
             MenuAction::CarChanged => self.showcase = None,
             MenuAction::GraphicsChanged => {
@@ -480,7 +511,13 @@ impl App {
                     Act::tow => {
                         w.call_tow();
                     }
-                    Act::again if w.broken() != f1_core::world::Broken::No => return true,
+                    Act::again if w.broken() != f1_core::world::Broken::No => {
+                        if w.net.is_some() {
+                            w.respawn();
+                        } else {
+                            return true;
+                        }
+                    }
                     Act::enter if w.players[n].tr.is_none() => {
                         if drive {
                             w.exit(false);
@@ -540,6 +577,7 @@ impl App {
         let css = Vec2::new(size[0] as f32 / scale, size[1] as f32 / scale);
         self.ui.devices.resize(css);
         self.poll_loading();
+        self.lan_frame();
         if matches!(self.state, State::Menu) && self.showcase.is_none() {
             self.stage_car();
         }
@@ -584,8 +622,8 @@ impl App {
                 &mut r.canvas,
                 Screen::Race {
                     world: &race.world,
-                    names: &[],
-                    feed: &[],
+                    names: &self.lan.tags,
+                    feed: &self.lan.feed,
                     yaw: race.rigs.each_ref().map(|r| r.orbit.yaw),
                 },
                 frame,
@@ -595,6 +633,7 @@ impl App {
         self.hand = output.hand;
         if output.settings_changed {
             self.update_board();
+            self.lan_profile();
             // A dragged slider changes the settings every frame.
             self.save_at.get_or_insert(self.ticks.wrapping_add(60));
         }
@@ -617,6 +656,7 @@ impl App {
             State::Race(_) => self.draw_race(&output, dt, drag),
             _ => self.draw_menu(dt, drag),
         }
+        self.lan_tags(css);
         if matches!(self.state, State::Race(_)) && self.timings.build.len() < 100_000 {
             self.timings.sim.push(simulated.as_secs_f32() * 1000.);
             self.timings
@@ -632,7 +672,9 @@ impl App {
         };
         let w = &mut race.world;
         self.sound.set_muted(paused);
-        if paused || steps == 0 {
+        // An online race goes on behind the menu.
+        let online = w.net.is_some();
+        if paused && !online || steps == 0 {
             return;
         }
         for (n, p) in w.players.iter_mut().enumerate().take(2) {
@@ -640,11 +682,15 @@ impl App {
             p.input = output.controls[n].input;
             p.input.jump |= jump;
         }
-        if let Some(a) = &mut self.auto {
-            a.drive(w);
-        }
-        for _ in 0..steps {
-            w.update(DT);
+        if online {
+            self.lan.step(w, DT);
+        } else {
+            if let Some(a) = &mut self.auto {
+                a.drive(w);
+            }
+            for _ in 0..steps {
+                w.update(DT);
+            }
         }
         let events = w.take_events();
         let best_drift = self.ui.settings.drift_best as f64;
@@ -844,6 +890,8 @@ impl Game for App {
         self.sound.pump(audio);
         self.steps += 1;
         self.ticks = self.ticks.wrapping_add(1);
+        self.lan.tick();
+        self.lan_pace();
         if self.save_at.is_some_and(|at| self.ticks >= at) {
             self.save();
         }

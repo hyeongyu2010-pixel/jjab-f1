@@ -326,6 +326,7 @@ dependencies = [
  "f1-audio",
  "f1-core",
  "f1-gen",
+ "f1-net",
  "f1-render",
  "f1-scenery",
  "f1-ui",

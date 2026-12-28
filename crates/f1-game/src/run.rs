@@ -48,6 +48,7 @@ pub fn engine_test() -> std::process::ExitCode {
 /// [--stats json] [--window] [--camera 0-5] [--size W H] [--quality key]
 /// [--ai N] [--split lr|tb]`. A track of `menu` stays on the main menu of the default track.
 pub fn auto(args: &[String]) -> Result<(), String> {
+    let (args, lan) = crate::app::lan::Script::parse(args)?;
     let mut it = args.iter();
     let mut word = |what: &str| it.next().cloned().ok_or(format!("missing {what}"));
     let (track, vehicle, mode) = (word("track")?, word("vehicle")?, word("mode")?);
@@ -89,6 +90,8 @@ pub fn auto(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("unknown argument {arg}")),
         }
     }
+    auto.menu |= lan.is_some();
+    auto.lan = lan;
     let windowed = auto.windowed;
     let stats = auto.stats.clone();
     let frames = (seconds * 60.).round().max(1.) as u32;

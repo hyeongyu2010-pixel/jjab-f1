@@ -19,6 +19,7 @@ too, and handle the events:
 | --- | --- |
 | `Start(RaceStart { setup, cfg })` | build track `cfg.track`, apply `cfg.laps`, `cfg.grip`, `cfg.god`; `World::new_net(.., setup)`; then `net.loaded()` |
 | `Results(rows)` | show the host's finishing order |
+| `Chat(line)` | show it in the race feed |
 | `RaceEnded` | back to the lobby |
 | `HostLeft` | back to the menu (`LanBackend::notice` says why) |
 

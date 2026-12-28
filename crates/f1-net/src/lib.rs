@@ -71,6 +71,8 @@ pub enum NetEvent {
     HostLeft,
     /// The host's finishing order.
     Results(Vec<ResultRow>),
+    /// A new chat line.
+    Chat(Chat),
 }
 
 /// Ordered messages waiting for one peer, and the chunks received from it.
@@ -728,6 +730,10 @@ impl Net {
                                 .unwrap_or_default();
                             if !t.is_empty() {
                                 self.state.say(name.clone(), t.clone());
+                                self.events.push(NetEvent::Chat(Chat {
+                                    name: name.clone(),
+                                    text: t.clone(),
+                                }));
                                 for g in &mut h.guests {
                                     g.link.queue(&Msg::Chat {
                                         name: name.clone(),
@@ -899,7 +905,12 @@ impl Net {
                             self.state.cfg = cfg.clean();
                         }
                         Msg::Chat { name, text } => {
-                            self.state.say(wire::text(&name, 10), wire::text(&text, 60));
+                            let (name, text) = (wire::text(&name, 10), wire::text(&text, 60));
+                            self.events.push(NetEvent::Chat(Chat {
+                                name: name.clone(),
+                                text: text.clone(),
+                            }));
+                            self.state.say(name, text);
                         }
                         Msg::Start(mut r) => {
                             r.players.truncate(MAX_PLAYERS);
@@ -1287,6 +1298,10 @@ impl LanBackend for Net {
             Role::Host(h) => {
                 let name = self.profile.pilot.name.clone();
                 self.state.say(name.clone(), t.clone());
+                self.events.push(NetEvent::Chat(Chat {
+                    name: name.clone(),
+                    text: t.clone(),
+                }));
                 for g in &mut h.guests {
                     g.link.queue(&Msg::Chat {
                         name: name.clone(),

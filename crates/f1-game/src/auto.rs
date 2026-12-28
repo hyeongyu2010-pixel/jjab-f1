@@ -10,6 +10,8 @@ pub struct Auto {
     pub camera: u32,
     /// Write frame time percentiles here.
     pub stats: Option<String>,
+    /// Play over the LAN.
+    pub lan: Option<crate::app::lan::Script>,
     started: bool,
 }
 
