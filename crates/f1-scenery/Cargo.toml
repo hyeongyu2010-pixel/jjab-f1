@@ -12,3 +12,8 @@ glam = "0.30"
 [dev-dependencies]
 serde_json.workspace = true
 naga = { version = "31", features = ["wgsl-in"] }
+f1-view = { path = "../f1-view" }
+f1-render = { path = "../f1-render" }
+pollster = "1"
+png = "0.18"
+wgpu = "31"

@@ -2,4 +2,5 @@
 
 pub mod cars;
 pub mod people;
+pub mod scenery;
 pub mod upload;
