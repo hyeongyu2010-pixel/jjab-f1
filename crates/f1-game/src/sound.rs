@@ -3,7 +3,9 @@
 
 use engine::audio::AudioControl;
 use f1_audio as fa;
+use f1_core::physics::Car;
 use f1_core::vehicles::VehicleId;
+use f1_core::weather::WeatherState;
 use f1_core::world::{Event, EventKind, FlyStage, FsdNotice, PlayerMode, RopeNotice, World};
 use f1_render::glam::DVec3;
 use f1_render::Camera;
@@ -18,6 +20,28 @@ impl fa::Sink for Ring<'_> {
     fn played_frames(&self) -> u64 {
         self.0.playback().map_or(0, |p| p.next_sample)
     }
+}
+
+/// The sky and the ground under `car`, for the weather sounds.
+fn weather(w: &World, car: Option<&Car>, inside: bool) -> Option<fa::Weather> {
+    let state = w.weather()?;
+    let mut sound = fa::Weather {
+        rain: state.sky.rain,
+        snow: state.sky.snow,
+        wind: state.sky.wind[0].hypot(state.sky.wind[1]),
+        inside,
+        ..Default::default()
+    };
+    if let Some(c) = car {
+        sound.speed = c.speed.abs();
+        for wheel in &c.wh {
+            let g = state.ground(state.row_of(wheel.o.i), WeatherState::bin_of(wheel.o.d));
+            sound.ground_snow += g.snow * (1. - 0.5 * g.pack) / 4.;
+            sound.ground_wet += g.wet / 4.;
+            sound.ground_ice += g.ice / 4.;
+        }
+    }
+    Some(sound)
 }
 
 fn volume(s: &Settings) -> f64 {
@@ -111,6 +135,7 @@ impl Sound {
             .truncate()
             .as_dvec3()
             .to_array();
+        self.synth.set_weather(weather(w, car, inside));
         self.synth.update(&fa::Frame {
             car: car.map(|c| fa::Car {
                 f1: c.kind == VehicleId::F1,

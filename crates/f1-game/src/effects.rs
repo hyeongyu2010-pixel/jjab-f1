@@ -34,6 +34,7 @@ impl Effects {
         if dt <= 0. {
             return;
         }
+        self.fx.dust = dust_colour(world);
         for car in &world.cars {
             let at = DVec3::from_array(car.p);
             if eyes.iter().all(|e| e.distance(at) >= NEAR) {
@@ -47,6 +48,20 @@ impl Effects {
     /// Add this frame's marks and particles.
     pub fn draw(&mut self, r: &mut Renderer) {
         self.fx.draw(r);
+    }
+}
+
+/// Wheels throw up snow or dark mud in place of dust.
+fn dust_colour(world: &World) -> [f32; 3] {
+    let dry = [0.6, 0.45, 0.3];
+    match world.weather() {
+        Some(w) if w.snow_depth() > 0. => [0.9, 0.93, 0.98],
+        Some(w) => {
+            let wet = w.wetness() as f32;
+            let mud = [0.24, 0.17, 0.11];
+            std::array::from_fn(|i| dry[i] + (mud[i] - dry[i]) * wet)
+        }
+        None => dry,
     }
 }
 

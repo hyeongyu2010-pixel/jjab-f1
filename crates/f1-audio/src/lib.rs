@@ -13,6 +13,7 @@ mod param;
 mod producer;
 mod rng;
 mod wave;
+mod weather;
 
 pub use biquad::Filter;
 pub use events::Event;
@@ -22,6 +23,8 @@ use compressor::Compressor;
 use nodes::{Block, Engine, Layer, OneShot, Source, CURVE_LEN};
 use param::Param;
 use rng::Rng;
+use weather::WeatherSound;
+pub use weather::Weather;
 use wave::Wave;
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -138,6 +141,7 @@ pub struct Synth {
     rumble: Layer,
     gravel: Layer,
     crowd: Layer,
+    weather: Option<Box<WeatherSound>>,
     one_shots: [OneShot; ONE_SHOTS],
 
     master: Param,
@@ -215,6 +219,7 @@ impl Synth {
             rumble,
             gravel,
             crowd,
+            weather: None,
             one_shots: [OneShot::IDLE; ONE_SHOTS],
             master: Param::new(volume),
             volume,
@@ -233,6 +238,19 @@ impl Synth {
     /// Used for pause and menu transitions.
     pub fn set_muted(&mut self, muted: bool) {
         self.master.set(if muted { 0.0 } else { self.volume }, 0.05);
+    }
+
+    /// The weather heard this frame; `None` in clear weather.
+    pub fn set_weather(&mut self, weather: Option<Weather>) {
+        match weather {
+            Some(w) => {
+                let (noise, rng) = (&self.noise, &mut self.rng);
+                self.weather
+                    .get_or_insert_with(|| Box::new(WeatherSound::new(noise, rng)))
+                    .now = w;
+            }
+            None => self.weather = None,
+        }
     }
 
     pub fn update(&mut self, frame: &Frame<'_>) {
@@ -478,6 +496,9 @@ impl Synth {
         ] {
             layer.render(&self.noise, &mut mono);
         }
+        if let Some(weather) = &mut self.weather {
+            weather.render(&self.noise, &mut mono);
+        }
         for shot in &mut self.one_shots {
             shot.render(&self.noise, &self.waves, &mut mono);
         }
@@ -487,6 +508,9 @@ impl Synth {
         for i in 0..QUANTUM {
             left[i] = (left[i] + mono[i]) * master[i];
             right[i] = (right[i] + mono[i]) * master[i];
+        }
+        if let Some(weather) = &mut self.weather {
+            weather.muffle(&mut left, &mut right);
         }
         self.compressor.process(&mut left, &mut right);
         for i in 0..QUANTUM {
