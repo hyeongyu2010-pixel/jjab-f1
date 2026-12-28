@@ -11,5 +11,11 @@
     clippy::type_complexity
 )]
 
+pub mod carmodel;
+pub mod carview;
+mod designs;
 pub mod geom;
+pub mod human;
+pub mod offcars;
 pub mod paint;
+pub mod roadcars;

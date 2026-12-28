@@ -6,7 +6,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-pub use glam::{DMat3, DQuat, DVec2, DVec3};
+pub use glam::{DMat3, DMat4, DQuat, DVec2, DVec3};
 
 /// One named vertex attribute (`position`, `normal`, `uv`, `aZ`, ...).
 #[derive(Clone, Debug, PartialEq)]
@@ -1094,6 +1094,9 @@ impl Curve {
         } else {
             pts[l - 1] - pts[l - 2] + pts[l - 1]
         };
+        // three.js r180 extrapolates both missing neighbours into one shared
+        // vector, so on a two-point curve `p0` ends up equal to `p3`.
+        let p0 = if i == 0 && i + 2 >= l { p3 } else { p0 };
         let knot = |a: DVec3, b: DVec3| a.distance_squared(b).powf(0.25);
         let mut dt1 = knot(p1, p2);
         if dt1 < 1e-4 {
