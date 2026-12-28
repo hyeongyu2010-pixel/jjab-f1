@@ -151,8 +151,10 @@ pub(super) struct Link {
     pub tags: Vec<NameTag>,
     pub feed: Vec<(String, String, bool)>,
     script: Option<Script>,
-    /// Frames since the script's race began.
-    raced: u32,
+    /// Time the script has spent in the warm-up lap (s).
+    warmed: f64,
+    /// When the script last tried to join.
+    tried: Option<Instant>,
     log: String,
     results: String,
 }
@@ -198,7 +200,8 @@ impl Link {
             tags: Vec::new(),
             feed: Vec::new(),
             script,
-            raced: 0,
+            warmed: 0.,
+            tried: None,
             log: String::new(),
             results: String::new(),
         }
@@ -227,31 +230,29 @@ impl Link {
         });
     }
 
-    /// Advance an online world by `steps` and send my snapshot.
+    /// Advance an online world to the present and send my snapshot.
     ///
-    /// The steps follow the real clock, not the frames: everyone's car has to
-    /// run at the speed of the shared clock.
-    pub fn step(&mut self, world: &mut World, dt: f64) {
+    /// The time is the real time since the last call, not the frame's capped
+    /// `dt`: everyone's car has to run at the speed of the shared clock, so a
+    /// stall is caught up with.
+    pub fn step(&mut self, world: &mut World) {
         let now = self.clock.elapsed().as_secs_f64();
-        // After a stall, do not try to make up more than a quarter second.
-        self.simulated = self.simulated.max(now - 0.25);
-        let steps = ((now - self.simulated) / dt).floor().max(0.) as u32;
-        self.simulated += f64::from(steps) * dt;
+        let dt = now - self.simulated;
+        self.simulated = now;
         if self.script.is_some() {
-            self.raced += 1;
             // Stay a moment in the warm-up lap, then skip it.
-            if world.phase == Phase::Warmup && self.raced == 360 {
-                world.skip_warmup();
+            if world.phase == Phase::Warmup {
+                self.warmed += dt;
+                if self.warmed > 6. {
+                    world.skip_warmup();
+                }
             }
             if world.phase == Phase::Race && !world.players[0].fsd_started(world) {
                 world.fsd_cmd(1);
             }
         }
         let mut net = self.net.borrow_mut();
-        for _ in 0..steps {
-            let Some(frame) = net.frame() else { break };
-            world.net_update(dt, frame);
-        }
+        net.advance(world, dt);
         if net.me() == Some(HOST) {
             if world.net_warmup_done() || world.phase == Phase::Grid {
                 net.warmup_done();
@@ -522,9 +523,15 @@ impl App {
                     net.host("host", "auto");
                     self.lan.log.push_str("# host\n");
                 }
-                Some(address) if self.lan.log.is_empty() => {
+                // The host may not be up yet.
+                Some(address)
+                    if self
+                        .lan
+                        .tried
+                        .is_none_or(|t| t.elapsed() > Duration::from_secs(8)) =>
+                {
                     net.connect("guest", address);
-                    self.lan.log.push_str("# join\n");
+                    self.lan.tried = Some(Instant::now());
                 }
                 _ => {}
             },
@@ -591,7 +598,7 @@ impl App {
         self.begin(world);
         self.lan.simulated = self.lan.clock.elapsed().as_secs_f64();
         self.lan.reported = false;
-        self.lan.raced = 0;
+        self.lan.warmed = 0.;
         self.lan.net.borrow_mut().loaded();
     }
 

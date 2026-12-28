@@ -26,7 +26,7 @@ too, and handle the events:
 While racing:
 
 ```rust
-world.net_update(dt, net.frame().unwrap());
+net.advance(&mut world, real_dt); // seconds since the last call
 // about every 40 ms:
 net.send_snapshot(&world.snap());
 // host only, once:

@@ -157,17 +157,20 @@ impl Rig {
             self.step();
             steps += 1;
         }
-        for (i, net) in self.nets.iter_mut().enumerate() {
-            eprintln!(
-                "net {i}: lobby {:?} notice {:?} events {:?}",
-                net.lobby().map(|l| (l.members.len(), l.racing)),
-                net.notice(),
-                self.events[i].len()
-            );
-        }
+        // All in the panic message: CI shows that.
+        let states: Vec<String> = self
+            .nets
+            .iter_mut()
+            .map(|net| {
+                let lobby = net.lobby().map(|l| (l.members.len(), l.racing));
+                let notice = net.notice();
+                format!("{} lobby {lobby:?} notice {notice:?}", net.diagnostics())
+            })
+            .collect();
         panic!(
-            "never happened: {what} ({steps} steps, {:?})",
-            start.elapsed()
+            "never happened: {what} ({steps} steps, {:?}) {}",
+            start.elapsed(),
+            states.join(" | ")
         );
     }
 
@@ -289,8 +292,8 @@ fn two_players_race_to_the_same_result() {
     rig.until("joined", |r| r.members(0) == 2 && r.members(1) == 2);
 
     let mut cfg = rig.nets[0].lobby().unwrap().cfg;
-    cfg.ai = 2;
-    cfg.l = 1;
+    cfg.ai = 0; // an AI crossing the line after the made-up finishes would count
+    cfg.l = 5;
     rig.nets[0].set_config("monza", &cfg);
     rig.nets[1].set_car("gt");
     rig.nets[1].set_ready(true);
@@ -303,7 +306,7 @@ fn two_players_race_to_the_same_result() {
             && a.chat.len() == 1
             && b.chat.len() == 1
             && b.track == "monza"
-            && b.cfg.ai == 2
+            && b.cfg.l == 5
     });
 
     rig.nets[0].start();
@@ -457,7 +460,7 @@ fn a_late_player_joins_and_a_lost_one_is_dropped() {
     // It stops without a word.
     let gone = rig.nets.pop().unwrap();
     rig.events.pop();
-    std::mem::forget(gone);
+    drop(gone);
     rig.until("timed out", |r| r.members(0) == 2 && r.members(1) == 2);
 }
 
@@ -479,7 +482,7 @@ fn the_host_leaving_ends_the_room() {
     let mut rig = Rig::gather(free_port(), 2, false);
     let host = rig.nets.remove(0);
     rig.events.remove(0);
-    std::mem::forget(host);
+    drop(host);
     rig.until("timed out", |r| r.nets[0].lobby().is_none());
     assert!(matches!(rig.events[0].last(), Some(NetEvent::HostLeft)));
 }
@@ -646,6 +649,70 @@ impl Duel {
             }
         }
         panic!("no green light");
+    }
+}
+
+/// The host draws 60 frames a second and the guest 60 or 30, then stalling once
+/// for half a second. How far off the guest sees the host, and how far apart the
+/// race clocks end.
+///
+/// A player with long frames sees the others up to one frame behind, as in the
+/// original (a state newer than the last frame is not predicted backwards), so
+/// the bound is a frame of travel at top speed and it must not grow.
+fn frame_rates(slow: bool) -> (f64, f64) {
+    let mut d = Duel::new(free_port(), false, VehicleId::F1);
+    d.race();
+    for w in &mut d.worlds {
+        assert!(w.fsd_cmd(1));
+    }
+    let (mut owed, mut samples, mut error, mut worst) = (0.0, 0, 0.0, 0.0_f64);
+    for f in 0..3000_u32 {
+        d.f += 1;
+        d.rig.step();
+        owed += 0.016;
+        let stalled = slow && (1000..1030).contains(&f);
+        for i in 0..2 {
+            let dt = match i {
+                0 => 0.016,
+                _ if slow && (stalled || f % 2 == 0) => continue,
+                _ => std::mem::take(&mut owed),
+            };
+            d.rig.nets[i].advance(&mut d.worlds[i], dt);
+            d.worlds[i].take_events();
+            if f % 2 == 1 || i == 0 && f % 2 == 0 {
+                let snap = d.worlds[i].snap();
+                d.rig.nets[i].send_snapshot(&snap);
+            }
+        }
+        // Where the guest sees the host against where the host is, away from
+        // the start and the stall.
+        if f > 300 && f % 2 == 1 && !(990..1200).contains(&f) {
+            let (host, guest) = (&d.worlds[0], &d.worlds[1]);
+            let mine = driven(host).unwrap();
+            let seen = by_nid(guest, nid_of(host, mine)).unwrap();
+            let (a, b) = (guest.cars[seen].p, host.cars[mine].p);
+            let e = (a[0] - b[0]).hypot(a[2] - b[2]);
+            error += e;
+            samples += 1;
+            worst = worst.max(e);
+        }
+    }
+    let (host, guest) = (&d.worlds[0], &d.worlds[1]);
+    let mean = error / f64::from(samples);
+    let clocks = (host.race_t - guest.race_t).abs();
+    println!(
+        "frames: slow {slow} mean {mean:.2} m, worst {worst:.2} m, clocks {clocks:.3} s apart"
+    );
+    (mean, clocks)
+}
+
+#[test]
+fn different_frame_rates_keep_to_one_clock() {
+    let _alone = alone();
+    for slow in [false, true] {
+        let (mean, clocks) = frame_rates(slow);
+        assert!(clocks < 0.1, "race clocks {clocks}");
+        assert!(mean < 4.0, "remote car drifts: {mean}");
     }
 }
 

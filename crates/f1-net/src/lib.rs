@@ -13,6 +13,7 @@ use engine::net::{
 };
 use f1_core::snapshot::{NetFrame, NetPlayer, NetProfile, NetRace, NetSetup, Snapshot};
 use f1_core::vehicles::VehicleId;
+use f1_core::world::World;
 use f1_ui::lan::{Chat, LanBackend, Lobby, Member, Room};
 use f1_ui::settings::NetCfg;
 
@@ -34,6 +35,50 @@ const OUTBOX: usize = 512;
 const CHAT_KEPT: usize = 50;
 const MESSAGES_PER_SECOND: u32 = 40;
 const CHATS_PER_SECOND: u32 = 4;
+/// The most time [`Net::advance`] makes up after a stall (s).
+const CATCH_UP: f64 = 1.0;
+/// Time between a client's profile messages (ms).
+const PROFILE_MS: u64 = 250;
+/// Errors the socket may report for one tick before it counts as failed.
+const ERRORS_PER_TICK: u32 = 512;
+/// Failed ticks in a row before the room is given up (about 3 s).
+const FAILED_TICKS: u32 = 200;
+
+/// What went wrong on the socket.
+#[derive(Default)]
+struct Health {
+    failed: u32,
+    errors: u64,
+    last: Option<engine::net::Error>,
+}
+
+impl Health {
+    /// Receive and send. False once the socket is beyond use.
+    ///
+    /// Windows reports a datagram that reached a closed port (a friend's game
+    /// that was closed or crashed) as an error of a later receive, and `poll`
+    /// stops there. That says nothing about this socket, so go on.
+    fn poll(&mut self, session: &mut Session, now: u64, events: &mut Vec<Event>) -> bool {
+        for attempt in 0..ERRORS_PER_TICK {
+            match session.poll(now, events) {
+                Ok(()) => {
+                    self.failed = 0;
+                    return true;
+                }
+                Err(e) => {
+                    self.errors += 1;
+                    self.last = Some(e);
+                    // Announcing may be what fails (no route for multicast).
+                    if attempt == ERRORS_PER_TICK / 2 {
+                        session.stop_advertising();
+                    }
+                }
+            }
+        }
+        self.failed += 1;
+        self.failed < FAILED_TICKS
+    }
+}
 
 /// Where to listen. [`Config::default`] is for play; tests use
 /// [`Discovery::local`] on a port of their own.
@@ -119,6 +164,10 @@ struct Hosting {
     warmed: bool,
     lobby_sent: u64,
     dirty: bool,
+    health: Health,
+    /// The room's advertised id, and when to try advertising again.
+    ad: u64,
+    advertise_at: u64,
 }
 
 struct Joined {
@@ -138,6 +187,10 @@ struct Joined {
     loaded: Option<u32>,
     /// A race left here that the host may not have heard of yet.
     left: Option<u32>,
+    health: Health,
+    /// A changed profile waiting for its turn.
+    profile_due: Option<WireProfile>,
+    profile_sent: u64,
 }
 
 enum Role {
@@ -398,6 +451,19 @@ impl Net {
         })
     }
 
+    /// Advance an online world by `dt` seconds of real time, in pieces no
+    /// longer than a frame of the original, so that a slow or stalled player
+    /// keeps to the shared clock.
+    pub fn advance(&mut self, world: &mut World, dt: f64) {
+        let mut left = dt.clamp(0., CATCH_UP);
+        while left > 1e-9 {
+            let Some(frame) = self.frame() else { break };
+            let step = left.min(0.05);
+            world.net_update(step, frame);
+            left -= step;
+        }
+    }
+
     /// Send my `World::snap()`; about every 40 ms while racing.
     pub fn send_snapshot(&mut self, snap: &Snapshot) {
         if self.racing().is_none() {
@@ -482,6 +548,31 @@ impl Net {
         }
     }
 
+    /// The state of the connection in one line, for logs.
+    pub fn diagnostics(&self) -> String {
+        let (role, session, health, extra) = match &self.role {
+            Role::Idle => return format!("idle, now {}", self.now),
+            Role::Host(h) => ("host", &h.session, &h.health, h.guests.len().to_string()),
+            Role::Client(c) => (
+                "client",
+                &c.session,
+                &c.health,
+                format!(
+                    "server {:?} welcomed {} since {}",
+                    c.server, c.welcomed, c.since
+                ),
+            ),
+        };
+        format!(
+            "{role} {extra} now {} peers {:?} errors {} ({:?}) {:?}",
+            self.now,
+            session.connected().collect::<Vec<_>>(),
+            health.errors,
+            health.last,
+            session.stats(),
+        )
+    }
+
     /// Receive and send. `now_ms` is a clock that never goes back.
     pub fn poll(&mut self, now_ms: u64) -> Vec<NetEvent> {
         self.now = self.now.max(now_ms);
@@ -523,7 +614,7 @@ impl Net {
                     h.dirty = true;
                 }
             }
-            Role::Client(c) if c.welcomed => c.link.queue(&Msg::Profile(profile)),
+            Role::Client(c) if c.welcomed => c.profile_due = Some(profile),
             _ => {}
         }
     }
@@ -542,9 +633,16 @@ impl Net {
         };
         let now = self.now;
         let mut events = Vec::new();
-        if h.session.poll(now, &mut events).is_err() {
+        if !h.health.poll(&mut h.session, now, &mut events) {
             self.drop_room(Some("네트워크 오류로 방을 닫았어요"));
             return;
+        }
+        if h.session.room_mut().is_none() && now >= h.advertise_at {
+            h.advertise_at = now + 5000;
+            if let Ok(ad) = Ad::new(h.ad, &h.name) {
+                let _ = h.session.advertise(self.config.discovery, ad);
+                h.dirty = true;
+            }
         }
         let mut kick = Vec::new();
         for event in events {
@@ -820,7 +918,7 @@ impl Net {
         };
         let now = self.now;
         let mut events = Vec::new();
-        if c.session.poll(now, &mut events).is_err() {
+        if !c.health.poll(&mut c.session, now, &mut events) {
             self.drop_room(Some("네트워크 오류로 방에서 나왔어요"));
             return;
         }
@@ -987,6 +1085,12 @@ impl Net {
                     c.link.queue(&Msg::Loaded(race));
                 }
             }
+            if now >= c.profile_sent + PROFILE_MS {
+                if let Some(p) = c.profile_due.take() {
+                    c.profile_sent = now;
+                    c.link.queue(&Msg::Profile(p));
+                }
+            }
             if !c.link.flush(&mut c.session, server) {
                 gone = Some("연결이 너무 느려 방에서 나왔어요");
             }
@@ -1019,6 +1123,9 @@ impl Net {
             pinged: 0,
             loaded: None,
             left: None,
+            health: Health::default(),
+            profile_due: None,
+            profile_sent: 0,
         }));
     }
 }
@@ -1116,7 +1223,8 @@ impl LanBackend for Net {
             lan_ip()
         };
         let address = ip.map_or_else(String::new, |ip| format!("{ip}:{port}"));
-        let ad = Ad::new(entropy(), &name);
+        let id = entropy();
+        let ad = Ad::new(id, &name);
         if ad.is_ok_and(|ad| session.advertise(self.config.discovery, ad).is_err()) {
             self.notice = Some("방 목록에 알리지 못했어요. 주소로 접속하게 하세요".into());
         }
@@ -1144,6 +1252,9 @@ impl LanBackend for Net {
             warmed: false,
             lobby_sent: 0,
             dirty: true,
+            health: Health::default(),
+            ad: id,
+            advertise_at: self.now + 5000,
         }));
     }
 

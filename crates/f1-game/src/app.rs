@@ -571,8 +571,8 @@ impl App {
         let start = Instant::now();
         let steps = std::mem::take(&mut self.steps).min(MAX_STEPS);
         // `main.js` advances the world by the real frame time, 0.05 s at most;
-        // the world runs its own fixed steps inside. Offscreen runs and online
-        // races keep the host's 60 Hz steps.
+        // the world runs its own fixed steps inside. Offscreen runs keep the
+        // host's 60 Hz steps; online races follow the shared clock (`lan.rs`).
         let wall = self
             .last_frame
             .replace(start)
@@ -659,7 +659,7 @@ impl App {
         }
 
         let simulation = Instant::now();
-        self.simulate(&output, steps, dt);
+        self.simulate(&output, dt);
         let simulated = simulation.elapsed();
 
         match &self.state {
@@ -675,7 +675,7 @@ impl App {
         }
     }
 
-    fn simulate(&mut self, output: &Output, steps: u32, dt: f64) {
+    fn simulate(&mut self, output: &Output, dt: f64) {
         let paused = self.ui.paused();
         let State::Race(race) = &mut self.state else {
             return;
@@ -684,9 +684,7 @@ impl App {
         self.sound.set_muted(paused);
         // An online race goes on behind the menu.
         let online = w.net.is_some();
-        // The host's ticks pace the LAN session; a frame may have none.
-        let due = if online { steps > 0 } else { dt > 0. };
-        if paused && !online || !due {
+        if paused && !online || dt <= 0. && !online {
             return;
         }
         for (n, p) in w.players.iter_mut().enumerate().take(2) {
@@ -695,7 +693,7 @@ impl App {
             p.input.jump |= jump;
         }
         if online {
-            self.lan.step(w, DT);
+            self.lan.step(w);
         } else {
             if let Some(a) = &mut self.auto {
                 a.drive(w);
