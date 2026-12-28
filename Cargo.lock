@@ -348,6 +348,13 @@ dependencies = [
 [[package]]
 name = "f1-net"
 version = "0.1.0"
+dependencies = [
+ "engine",
+ "f1-core",
+ "f1-ui",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "f1-render"
