@@ -1538,7 +1538,7 @@ fn frame(
                     aspect,
                     samples as f32,
                     r.atmosphere.as_ref().map_or(0., |a| a.overcast),
-                    0.,
+                    r.atmosphere.as_ref().map_or(0., |a| a.lens),
                 ],
             };
             let vs = &state.views[i];

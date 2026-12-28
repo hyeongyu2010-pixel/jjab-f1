@@ -45,6 +45,18 @@ fn wx_snow(s: ptr<function, Surface>, i: VsOut, w: vec2f, k: f32) {
     (*s).emissive += g.sun_color.rgb * glint * step(0.93, wx_hash(cell + 5.0)) * fine * k * 0.5;
 }
 
+// Upright rock, walls and trunks: snow caught on ledges and a thin rime.
+fn wx_frost(s: ptr<function, Surface>, i: VsOut, w: vec2f) {
+    let depth = g.weather.x;
+    if depth <= 0.0 { return; }
+    let h = i.world.y + g.camera.y;
+    let ledge = smoothstep(0.55, 0.72, wx_noise(vec2f((w.x + w.y) * 0.05, h * 0.9)));
+    let grain = wx_noise(vec2f((w.x - w.y) * 2.1, h * 3.0));
+    let upright = 1.0 - smoothstep(0.55, 0.85, normalize(i.normal).y);
+    let k = depth * upright * (0.22 + 0.55 * ledge * (0.5 + grain));
+    (*s).base = vec4f(mix((*s).base.rgb, vec3f(0.66, 0.71, 0.8), clamp(k, 0.0, 0.85)), (*s).base.a);
+}
+
 // Mirror the surroundings: puddles and ice use the reflection cube when there
 // is one, the environment light otherwise.
 fn wx_mirror(s: ptr<function, Surface>, i: VsOut, k: f32) {

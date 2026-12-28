@@ -15,6 +15,8 @@ pub struct Atmosphere {
     pub overcast: f32,
     /// Metres of sight; thickens the fog.
     pub visibility: f32,
+    /// On the lens: water drops above 0, snow flecks below.
+    pub lens: f32,
     /// `[x, z]` m/s.
     pub wind: [f32; 2],
     /// `[snow, wet, pack, ice]` cells, `MAP_WIDTH` to a row of the track:
@@ -94,12 +96,18 @@ pub(crate) fn apply(a: Option<&Atmosphere>, g: &mut Globals) {
             }
         })
     };
+    let cold = |c: [f32; 4]| [c[0] * (1. - 0.07 * cover), c[1], c[2] * (1. + 0.08 * cover), c[3]];
     let sun = grey(g.sun_color, 1., 0.8 * cover);
     let dim = 1. - 0.72 * cover;
     g.sun_color = [sun[0] * dim, sun[1] * dim, sun[2] * dim, sun[3]];
     let haze = 1. - 0.3 * cover;
-    g.fog_color = grey(g.fog_color, haze, 0.85 * cover);
-    g.fog_sun = grey(g.fog_sun, haze, 0.85 * cover);
+    g.fog_color = cold(grey(g.fog_color, haze, cover));
+    g.fog_sun = [
+        cold(grey(g.fog_sun, haze, cover))[0],
+        cold(grey(g.fog_sun, haze, cover))[1],
+        cold(grey(g.fog_sun, haze, cover))[2],
+        g.fog_sun[3],
+    ];
     // Exponential fog that hides about 95% at the sight distance.
     g.fog_color[3] = g.fog_color[3].max(3. / a.visibility.max(30.));
 }

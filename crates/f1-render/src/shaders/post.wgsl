@@ -179,13 +179,38 @@ fn to_linear(c: vec3f) -> vec3f {
     return select(c / 12.92, pow((c + 0.055) / 1.055, vec3f(2.4)), c > vec3f(0.04045));
 }
 
+// A drop or a snow fleck stuck to the lens near `uv`: xy points from its
+// centre in screen uv, z is how much of it covers this pixel. A few cells near
+// the edges hold one at a time.
+fn lens_spot(uv: vec2f, aspect: f32, time: f32, amount: f32) -> vec3f {
+    let grid = vec2f(aspect, 1.0) * 7.0;
+    let q = uv * grid;
+    let cell = floor(q);
+    let h = fract(sin(vec3f(dot(cell, vec2f(127.1, 311.7)), dot(cell, vec2f(269.5, 183.3)), dot(cell, vec2f(419.2, 371.9)))) * 43758.5453);
+    let life = fract(time * (0.1 + 0.12 * h.z) + h.x * 7.0);
+    let edge = smoothstep(0.2, 0.55, length(uv - 0.5));
+    let born = floor(time * (0.1 + 0.12 * h.z) + h.x * 7.0);
+    if fract(h.y * 13.7 + born * 0.37) > amount * 0.35 * edge { return vec3f(0.0); }
+    let centre = cell + 0.25 + 0.5 * h.xy;
+    let size = 0.1 + 0.16 * h.z;
+    let d = q - centre;
+    let mask = (1.0 - smoothstep(size * 0.55, size, length(d))) * (1.0 - smoothstep(0.6, 1.0, life));
+    return vec3f(d / grid, mask);
+}
+
 @fragment
 fn fs_out(i: VsOut) -> @location(0) vec4f {
     let res = u.res.xy;
     let blur = u.a.x;
     let lens = u.c.z;
     let c0 = i.uv - 0.5;
-    let p = i.uv - c0 * dot(c0, c0) * u.b.w;
+    var p = i.uv - c0 * dot(c0, c0) * u.b.w;
+    var spot = vec3f(0.0);
+    if u.f.w != 0.0 {
+        spot = lens_spot(i.uv, res.x / res.y, u.a.y, abs(u.f.w));
+        // a water drop is a small lens: it shows the picture upside down
+        if u.f.w > 0.0 { p -= spot.xy * 1.6 * spot.z; }
+    }
     let m = tex(p);
     var c = m.rgb;
     if u.c.x > 0.5 { c = fxaa(p); }
@@ -262,13 +287,15 @@ fn fs_out(i: VsOut) -> @location(0) vec4f {
         c *= mix(1.0, a, 0.82 * (1.0 - smoothstep(1.2, 3.5, max(c.r, c.g))));
     }
     c += textureSampleLevel(t_b, lin, p, 0.0).rgb * 0.085;
-    if u.b.y > 0.5 { c += textureSampleLevel(t_ry, lin, p, 0.0).rgb * vec3f(1.0, 0.86, 0.66) * 0.16; }
+    if u.b.y > 0.5 { c += textureSampleLevel(t_ry, lin, p, 0.0).rgb * vec3f(1.0, 0.86, 0.66) * 0.16 * (1.0 - u.f.z); }
     c *= 1.0 - dot(c0, c0) * 0.55;
     // weather grade: less colour, a little colder (nothing when f.z is 0)
-    c = mix(c, vec3f(dot(c, vec3f(0.2126, 0.7152, 0.0722))), u.f.z * 0.3);
-    c *= mix(vec3f(1.0), vec3f(0.94, 0.99, 1.07), u.f.z);
+    c = mix(c, vec3f(dot(c, vec3f(0.2126, 0.7152, 0.0722))), u.f.z * 0.45);
+    c *= mix(vec3f(1.0), vec3f(0.9, 0.99, 1.13), u.f.z);
     c = agx(c * u.c.w, u.b.z);
     c += vec3f(u.a.w) * vec3f(1.0, 0.95, 0.85);
+    if u.f.w < 0.0 { c = mix(c, vec3f(0.75, 0.8, 0.88), spot.z * 0.6); }
+    if u.f.w > 0.0 { c += vec3f(0.05) * spot.z; }
     let dmg = u.c.y;
     let tint = 1.0 - dmg * (0.3 + dot(c0, c0) * 2.4);
     c = vec3f(c.r, c.g * tint, c.b * tint);

@@ -20,6 +20,11 @@ const TERRAIN: &str = include_str!("shaders/weather_terrain.wgsl");
 const OBJECT: &str = include_str!("shaders/weather_object.wgsl");
 const PRECIP: &str = include_str!("shaders/precip.wgsl");
 const BEAM: &str = include_str!("shaders/beam.wgsl");
+const SPRAY: &str = include_str!("shaders/spray.wgsl");
+/// Clumps in one car's rooster tails at particle quality 1.
+const SPRAY_QUADS: f32 = 420.0;
+/// Head lamp and spray draws stop this far from every camera.
+const NEAR: f64 = 90.0;
 
 /// Side of the box of drops around a camera, metres.
 const BOX: f32 = 36.0;
@@ -79,8 +84,14 @@ struct Beams {
     material: MaterialId,
 }
 
+struct Spray {
+    mesh: MeshId,
+    material: MaterialId,
+}
+
 #[derive(Default)]
 pub struct WeatherView {
+    spray: Option<Spray>,
     precip: Option<Precip>,
     beams: Option<Beams>,
     map: Vec<[u8; 4]>,
@@ -196,10 +207,23 @@ impl WeatherView {
         atmosphere.overcast = sky.cloud.max(sky.fog) as f32;
         atmosphere.visibility = sky.visibility as f32;
         atmosphere.wind = sky.wind.map(|v| v as f32);
+        // nothing lands on the eye of a driver under a roof
+        let sheltered = d.eyes.first().is_some_and(|e| e.inside)
+            && world
+                .players
+                .first()
+                .and_then(|p| world.car(p.car?))
+                .is_some_and(roofed);
+        atmosphere.lens = match (sheltered, sky.rain > sky.snow) {
+            (true, _) => 0.0,
+            (false, true) => sky.rain as f32,
+            (false, false) => -(sky.snow as f32),
+        };
         atmosphere.map.clone_from(&self.map);
 
         self.precipitation(r, world, d);
-        self.head_lamps(r, world, d, root);
+        self.head_lamps(r, world, d, &root);
+        self.spray(r, world, d, &root);
     }
 
     fn precipitation(&mut self, r: &mut Renderer, world: &World, d: &Draw) {
@@ -298,7 +322,7 @@ impl WeatherView {
         r: &mut Renderer,
         world: &World,
         d: &Draw,
-        root: impl Fn(usize) -> Option<DMat4>,
+        root: &impl Fn(usize) -> Option<DMat4>,
     ) {
         let Some(state) = world.weather() else { return };
         let sight = state.sky.visibility;
@@ -324,12 +348,12 @@ impl WeatherView {
         });
         let strength = ((BEAM_SIGHT - sight) / BEAM_SIGHT) as f32;
         if let Some(m) = r.material_mut(beams.material) {
-            m.user[0][0] = 0.22 * strength;
+            m.user[0][0] = 1.1 * strength;
         }
         let (mesh, material) = (beams.mesh, beams.material);
         for car in &world.cars {
             let at = DVec3::from_array(car.p);
-            if d.eyes.iter().all(|e| e.camera.position.distance(at) > 90.0) {
+            if d.eyes.iter().all(|e| e.camera.position.distance(at) > NEAR) {
                 continue;
             }
             let Some(root) = root(car.id) else { continue };
@@ -344,4 +368,77 @@ impl WeatherView {
             }
         }
     }
+
+    /// Snow, or mud from a wet road, thrown back by the rear wheels.
+    fn spray(
+        &mut self,
+        r: &mut Renderer,
+        world: &World,
+        d: &Draw,
+        root: &impl Fn(usize) -> Option<DMat4>,
+    ) {
+        let Some(state) = world.weather() else { return };
+        let snow = state.snow_depth() > 0.0;
+        if !snow && state.wetness() < 0.4 {
+            return;
+        }
+        let quads = (SPRAY_QUADS * r.quality().particles) as u32;
+        if quads == 0 {
+            return;
+        }
+        let spray = self.spray.get_or_insert_with(|| {
+            let shader = r.add_shader(SPRAY);
+            Spray {
+                mesh: r.add_mesh(clumps(quads)),
+                material: r.add_material(Material {
+                    shader,
+                    blend: Blend::Premultiplied,
+                    unlit: true,
+                    fog: false,
+                    double_sided: true,
+                    cast_shadow: false,
+                    depth_write: Some(false),
+                    order: 15,
+                    ..Default::default()
+                }),
+            }
+        });
+        if let Some(m) = r.material_mut(spray.material) {
+            let colour = if snow {
+                [0.86, 0.9, 0.97]
+            } else {
+                [0.16, 0.11, 0.07]
+            };
+            m.user[0] = [colour[0], colour[1], colour[2], 0.0];
+        }
+        let (mesh, material) = (spray.mesh, spray.material);
+        for car in &world.cars {
+            let at = DVec3::from_array(car.p);
+            let strength = ((car.speed.abs() - 4.0) / 26.0).min(1.0);
+            if strength <= 0.0
+                || car.air != 0
+                || d.eyes.iter().all(|e| e.camera.position.distance(at) > NEAR)
+            {
+                continue;
+            }
+            let Some(root) = root(car.id) else { continue };
+            let behind = DMat4::from_translation(DVec3::new(0.0, 0.0, car.d.hl * 0.75))
+                * DMat4::from_scale(DVec3::splat(0.4 + 0.6 * strength));
+            r.draw_item(DrawItem {
+                mesh,
+                material,
+                instance: Instance::from(root * behind),
+                views: !PROBE_VIEW,
+            });
+        }
+    }
+}
+
+/// `n` quads; `position` is three seeds in 0..1 and `uv` the corner.
+fn clumps(n: u32) -> MeshData {
+    let mut mesh = drops(n);
+    for v in &mut mesh.vertices {
+        v.position = v.position.map(|x| x / BOX + 0.5);
+    }
+    mesh
 }

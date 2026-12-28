@@ -168,6 +168,7 @@ impl App {
         let raw = Arc::new(all_raw());
         let sound = Sound::new(&settings);
         let mut ui = Ui::new(&mut r.canvas, settings, &raw)?;
+        ui.weather_ready = true;
         let script = auto.as_ref().and_then(|a| a.lan.clone());
         let lan = lan::Link::new(&mut ui, script);
         let cars = WorldView::new(&mut r);
@@ -347,6 +348,7 @@ impl App {
     fn begin(&mut self, world: World) {
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.ui.begin_race(&world);
+        self.ui.weather_now = world.weather().map(|w| w.kind.key());
         {
             let mut r = self.renderer.borrow_mut();
             let dirt = world.track.dirt > 0.;

@@ -32,7 +32,11 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     // wheels run in two grooves where a car has passed
     let lane = fract((d + 0.75) / 1.5) - 0.5;
     let groove = exp(-pow((abs(lane) - 0.27) / 0.09, 2.0));
-    let rut = pack * groove;
+    // the road itself is driven on: two worn lines that wander a little
+    let wander = (wx_noise(vec2f(along * 0.035, 3.0)) - 0.5) * 1.6;
+    let line = abs(abs(d - wander) - 0.85);
+    let worn = exp(-pow(line / 0.28, 2.0)) * (0.55 + 0.45 * wx_noise(w * 0.6));
+    let rut = max(pack * groove, worn * 0.75);
 
     // wet dirt darkens and shines; puddles in the hollows and ruts
     let hollow = wx_noise(w * 0.23) * 0.7 + wx_noise(w * 0.9) * 0.3 + rut * 0.25;
@@ -51,10 +55,15 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     wx_snow(s, i, w, cover * (1.0 - 0.35 * rut));
     if cover > 0.0 {
         // compacted, greyer tracks, with the groove walls from the gradient
-        let grey = vec3f(0.34, 0.36, 0.39);
-        (*s).base = vec4f(mix((*s).base.rgb, grey, clamp(rut * 0.85, 0.0, 1.0) * cover), 1.0);
+        // dirt shows through where the wheels dig deepest
+        let soil = vec3f(0.16, 0.12, 0.09);
+        let grey = mix(vec3f(0.36, 0.38, 0.42), soil,
+            smoothstep(0.45, 0.95, rut * (0.4 + wx_noise(w * 2.7))));
+        (*s).base = vec4f(mix((*s).base.rgb, grey, clamp(rut * 0.9, 0.0, 1.0) * cover), 1.0);
         (*s).roughness = mix((*s).roughness, 0.45, rut * cover);
-        let slope = sign(lane) * (abs(lane) - 0.27) / 0.09 * groove * pack * cover;
+        let out = d - wander;
+        let slope = sign(lane) * (abs(lane) - 0.27) / 0.09 * groove * pack * cover
+            + sign(out) * (abs(out) - 0.85) / 0.28 * worn * 0.7 * cover;
         // `across` is the lateral axis in world space
         let len = length(across);
         if len > 0.0 {

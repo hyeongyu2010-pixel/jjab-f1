@@ -9,5 +9,6 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     (*s).base = vec4f((*s).base.rgb * (1.0 - 0.2 * wet), (*s).base.a);
     (*s).roughness = mix((*s).roughness, (*s).roughness * 0.45, wet);
     let top = smoothstep(0.55, 0.9, normalize(i.normal).y + (wx_noise(w * 2.3) - 0.5) * 0.3);
+    if WX_COVER >= 1.0 { wx_frost(s, i, w); }
     wx_snow(s, i, w, top * smoothstep(0.0, 0.9, g.weather.x) * WX_COVER);
 }
