@@ -306,7 +306,7 @@ impl Menu {
     #[allow(unused_assignments)] // the grid macros count one past the last cell
     fn graphics(&mut self, g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx, c: &mut Col) -> Id {
         let first = self.heading(g, p, ctx, c, "그래픽", true);
-        let preset = ctx.settings.preset.clone().unwrap_or_else(|| "high".into());
+        let preset = ctx.settings.preset.clone().unwrap_or_else(|| "mid".into());
         let names: Vec<&str> = PRESETS
             .iter()
             .map(|k| f1_render::Quality::by_key(k).map_or("", |q| q.name))
