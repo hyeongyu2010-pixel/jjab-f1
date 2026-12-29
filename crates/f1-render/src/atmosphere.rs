@@ -96,7 +96,14 @@ pub(crate) fn apply(a: Option<&Atmosphere>, g: &mut Globals) {
             }
         })
     };
-    let cold = |c: [f32; 4]| [c[0] * (1. - 0.07 * cover), c[1], c[2] * (1. + 0.08 * cover), c[3]];
+    let cold = |c: [f32; 4]| {
+        [
+            c[0] * (1. - 0.07 * cover),
+            c[1],
+            c[2] * (1. + 0.08 * cover),
+            c[3],
+        ]
+    };
     let sun = grey(g.sun_color, 1., 0.8 * cover);
     let dim = 1. - 0.72 * cover;
     g.sun_color = [sun[0] * dim, sun[1] * dim, sun[2] * dim, sun[3]];
@@ -108,6 +115,14 @@ pub(crate) fn apply(a: Option<&Atmosphere>, g: &mut Globals) {
         cold(grey(g.fog_sun, haze, cover))[2],
         g.fog_sun[3],
     ];
+    // A blizzard's air is white, not grey.
+    let storm = ((a.wind[0].hypot(a.wind[1]) - 7.0) / 7.0).clamp(0., 1.) * a.snow.min(1.);
+    let white = 1. + 0.35 * storm;
+    for c in [&mut g.fog_color, &mut g.fog_sun] {
+        for v in &mut c[..3] {
+            *v *= white;
+        }
+    }
     // Exponential fog that hides about 95% at the sight distance.
     g.fog_color[3] = g.fog_color[3].max(3. / a.visibility.max(30.));
 }

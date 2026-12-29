@@ -32,7 +32,7 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let u = i.a.xy;
     // ragged clumps rather than discs
     let r = length(u) + 0.35 * sin(u.x * 7.0 + i.a.w * 40.0) * sin(u.y * 6.0 + i.a.w * 23.0);
-    let alpha = (1.0 - smoothstep(0.1, 1.0, r)) * i.a.z * 0.38;
+    let alpha = (1.0 - smoothstep(0.1, 1.0, r)) * i.a.z * 0.2;
     let light = dot(g.fog_color.rgb, vec3f(0.2126, 0.7152, 0.0722)) + 0.45;
     (*s).base = vec4f(m.user[0].rgb * light * alpha, alpha);
     (*s).emissive = vec3f(0.0);

@@ -21,8 +21,11 @@ const OBJECT: &str = include_str!("shaders/weather_object.wgsl");
 const PRECIP: &str = include_str!("shaders/precip.wgsl");
 const BEAM: &str = include_str!("shaders/beam.wgsl");
 const SPRAY: &str = include_str!("shaders/spray.wgsl");
+const GLOW: &str = include_str!("shaders/glow.wgsl");
+/// Lamp halos show this far from a camera, metres.
+const GLOW_FAR: f64 = 260.0;
 /// Clumps in one car's rooster tails at particle quality 1.
-const SPRAY_QUADS: f32 = 420.0;
+const SPRAY_QUADS: f32 = 360.0;
 /// Head lamp and spray draws stop this far from every camera.
 const NEAR: f64 = 90.0;
 
@@ -89,8 +92,15 @@ struct Spray {
     material: MaterialId,
 }
 
+struct Glows {
+    mesh: MeshId,
+    head: MaterialId,
+    tail: MaterialId,
+}
+
 #[derive(Default)]
 pub struct WeatherView {
+    glows: Option<Glows>,
     spray: Option<Spray>,
     precip: Option<Precip>,
     beams: Option<Beams>,
@@ -224,6 +234,7 @@ impl WeatherView {
         self.precipitation(r, world, d);
         self.head_lamps(r, world, d, &root);
         self.spray(r, world, d, &root);
+        self.lamp_halos(r, world, d, &root);
     }
 
     fn precipitation(&mut self, r: &mut Renderer, world: &World, d: &Draw) {
@@ -245,7 +256,10 @@ impl WeatherView {
         }
         self.camera = Some(position);
 
-        let count = (amount * r.quality().particles * DROPS / 500.0).round() as u32 * 500;
+        // the wind makes the storm: 0 in ordinary snow, 1 in a blizzard's gusts
+        let storm = ((sky.wind[0].hypot(sky.wind[1]) as f32 - 7.0) / 7.0).clamp(0.0, 1.0);
+        let many = DROPS * (1.0 + 1.3 * storm);
+        let count = (amount * r.quality().particles * many / 500.0).round() as u32 * 500;
         if count == 0 {
             return;
         }
@@ -305,6 +319,12 @@ impl WeatherView {
             ];
             let at = roof.unwrap_or_default().as_vec3();
             m.user[2] = [at.x, at.y, at.z, if roof.is_some() { 2.4 } else { 0.0 }];
+            let ground = world
+                .players
+                .first()
+                .and_then(|p| world.car(p.car?))
+                .map_or(position.y - 2.0, |c| c.p[1] - c.hcg());
+            m.user[3] = [storm, ground as f32, 0.0, 0.0];
         }
         let material = precip.material;
         for (n, eye) in d.eyes.iter().enumerate() {
@@ -365,6 +385,73 @@ impl WeatherView {
                     instance: Instance::from(root * DMat4::from_translation(lamp)),
                     views: !PROBE_VIEW,
                 });
+            }
+        }
+    }
+
+    /// Head and tail lamps shine out of thick snow and fog.
+    fn lamp_halos(
+        &mut self,
+        r: &mut Renderer,
+        world: &World,
+        d: &Draw,
+        root: &impl Fn(usize) -> Option<DMat4>,
+    ) {
+        let Some(state) = world.weather() else { return };
+        let sight = state.sky.visibility;
+        if sight >= BEAM_SIGHT {
+            return;
+        }
+        let glows = self.glows.get_or_insert_with(|| {
+            let shader = r.add_shader(GLOW);
+            let halo = |r: &mut Renderer| {
+                r.add_material(Material {
+                    shader,
+                    blend: Blend::Additive,
+                    unlit: true,
+                    fog: false,
+                    double_sided: true,
+                    cast_shadow: false,
+                    depth_write: Some(false),
+                    order: 18,
+                    ..Default::default()
+                })
+            };
+            Glows {
+                mesh: r.add_mesh(drops(1)),
+                head: halo(r),
+                tail: halo(r),
+            }
+        });
+        let k = ((BEAM_SIGHT - sight) / BEAM_SIGHT) as f32;
+        for (material, colour, facing) in [
+            (glows.head, [1.6, 1.45, 1.15], -1.0),
+            (glows.tail, [1.8, 0.08, 0.04], 1.0),
+        ] {
+            if let Some(m) = r.material_mut(material) {
+                m.user[0] = [colour[0] * k, colour[1] * k, colour[2] * k, facing];
+            }
+        }
+        let (mesh, head, tail) = (glows.mesh, glows.head, glows.tail);
+        for car in &world.cars {
+            let at = DVec3::from_array(car.p);
+            if d.eyes
+                .iter()
+                .all(|e| e.camera.position.distance(at) > GLOW_FAR)
+            {
+                continue;
+            }
+            let Some(root) = root(car.id) else { continue };
+            for (material, z, y) in [(head, -(car.d.hl - 0.05), 0.62), (tail, car.d.hl, 0.7)] {
+                for x in [-0.6, 0.6] {
+                    let lamp = DVec3::new(x * car.d.hw, y, z);
+                    r.draw_item(DrawItem {
+                        mesh,
+                        material,
+                        instance: Instance::from(root * DMat4::from_translation(lamp)),
+                        views: !PROBE_VIEW,
+                    });
+                }
             }
         }
     }

@@ -42,6 +42,7 @@ fn hooks() -> Vec<(String, String)> {
             "spray",
             include_str!("../../f1-view/src/shaders/spray.wgsl"),
         ),
+        ("glow", include_str!("../../f1-view/src/shaders/glow.wgsl")),
     ] {
         found.push((name.into(), source.into()));
     }

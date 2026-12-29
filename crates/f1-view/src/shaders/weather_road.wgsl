@@ -72,11 +72,23 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     }
 
     // glossy ice patches
-    let ice = smoothstep(0.35, 0.65, c.w + (wx_noise(w * 0.8) - 0.5) * 0.4) * (1.0 - 0.5 * rut);
+    // dark blue glass with a frosted white rim: unlike anything else on the road
+    let sheet = c.w + (wx_noise(w * 0.8) - 0.5) * 0.3;
+    let ice = smoothstep(0.42, 0.58, sheet);
+    let rim = smoothstep(0.16, 0.34, sheet) * (1.0 - ice);
+    (*s).base = vec4f(mix((*s).base.rgb, vec3f(0.85, 0.92, 1.0), rim), 1.0);
     if ice > 0.0 {
-        (*s).base = vec4f(mix((*s).base.rgb, vec3f(0.16, 0.24, 0.32) + 0.1 * wx_noise(w * 5.0), ice * 0.85), 1.0);
-        (*s).roughness = mix((*s).roughness, 0.06, ice);
-        (*s).normal = normalize(mix((*s).normal, normalize(i.normal), ice * 0.9));
+        let streak = wx_noise(vec2f(d * 0.6, along * 2.5));
+        let glass = mix(vec3f(0.008, 0.05, 0.1), vec3f(0.04, 0.14, 0.24), wx_noise(w * 0.9));
+        (*s).base = vec4f(mix((*s).base.rgb, glass, ice), 1.0);
+        (*s).roughness = mix((*s).roughness, 0.05, ice);
+        (*s).normal = normalize(mix((*s).normal, normalize(i.normal), ice));
+        (*s).emissive *= 1.0 - ice;
+        // the sky lies in it, strongest far ahead, where the warning is needed
+        let v = normalize(-i.world);
+        let graze = pow(1.0 - clamp(dot(v, (*s).normal), 0.0, 1.0), 3.0);
+        (*s).emissive += (g.fog_color.rgb * vec3f(0.55, 0.85, 1.15) * (0.05 + 0.22 * graze)
+            + vec3f(0.25, 0.4, 0.5) * smoothstep(0.72, 0.95, streak) * 0.35) * ice;
         wx_mirror(s, i, ice);
     }
 }

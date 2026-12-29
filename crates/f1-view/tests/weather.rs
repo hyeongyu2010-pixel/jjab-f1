@@ -37,4 +37,5 @@ fn weather_variants_are_valid() {
     valid("precip", include_str!("../src/shaders/precip.wgsl"));
     valid("beam", include_str!("../src/shaders/beam.wgsl"));
     valid("spray", include_str!("../src/shaders/spray.wgsl"));
+    valid("glow", include_str!("../src/shaders/glow.wgsl"));
 }
