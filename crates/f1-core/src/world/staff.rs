@@ -128,7 +128,15 @@ impl World {
                 }
                 let (door, _) = v.door();
                 let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+                let at = v.local(q.p[0], q.p[2]);
+                // 창구 안의 직원은 가운데로 돌아 나온다
+                let gate = if v.kind == VenueKind::Bank && s.home[2] < -3.2 {
+                    [1.4 * s.home[0].signum(), -4.4]
+                } else {
+                    at
+                };
                 let way = [
+                    gate,
                     [door, v.half[1] - 1.6],
                     [door, v.half[1] + 3.4],
                     [side * (v.half[0] + 34.0), v.half[1] + 3.8],

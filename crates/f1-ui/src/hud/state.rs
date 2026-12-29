@@ -119,6 +119,8 @@ pub struct WantedState {
 pub struct HudState {
     /// Money and what is not safe yet, in the free-roam city.
     pub money: Option<(u64, u64)>,
+    /// 담고 있는 돈가방이 찬 정도.
+    pub bag: Option<f32>,
     pub wanted: Option<WantedState>,
     pub dash: Option<Dash>,
     pub tags: Vec<(String, Tag)>,
@@ -791,6 +793,11 @@ impl HudState {
             });
         }
         self.money = w.purse.as_ref().map(|q| (q.money, q.loot));
+        self.bag = w
+            .purse
+            .as_ref()
+            .filter(|q| q.filling == Some(n))
+            .map(|q| q.fill as f32);
         self.wanted = w
             .police
             .as_ref()

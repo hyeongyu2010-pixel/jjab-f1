@@ -23,12 +23,12 @@ use crate::types::*;
 const CELL: f64 = 150.0;
 
 #[derive(Default)]
-struct Set {
+pub(super) struct Set {
     cells: BTreeMap<(i32, i32), Vec<Instance>>,
 }
 
 impl Set {
-    fn add(&mut self, p: DVec3, yaw: f64, scale: f64, param: [f32; 4]) {
+    pub(super) fn add(&mut self, p: DVec3, yaw: f64, scale: f64, param: [f32; 4]) {
         let key = |v: f64| (v / CELL).floor() as i32;
         self.cells
             .entry((key(p.z), key(p.x)))
@@ -52,14 +52,20 @@ impl Set {
         }
     }
 
-    fn flush(self, b: &mut Builder, label: &'static str, lods: &[Lod], shadow: (bool, bool)) {
+    pub(super) fn flush(
+        self,
+        b: &mut Builder,
+        label: &'static str,
+        lods: &[Lod],
+        shadow: (bool, bool),
+    ) {
         for list in self.cells.into_values() {
             b.group(label, lods.to_vec(), list, shadow);
         }
     }
 }
 
-fn part(c: &str, g: Geo) -> Geo {
+pub(super) fn part(c: &str, g: Geo) -> Geo {
     painted(g.to_non_indexed(), hex(c))
 }
 
@@ -399,7 +405,16 @@ fn tree_param(u: f64, v: f64, h: f64) -> [f32; 4] {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stand(s: &Site, set: &mut Set, u: f64, v: f64, yaw: f64, size: f64, param: [f32; 4], pad: f64) {
+pub(super) fn stand(
+    s: &Site,
+    set: &mut Set,
+    u: f64,
+    v: f64,
+    yaw: f64,
+    size: f64,
+    param: [f32; 4],
+    pad: f64,
+) {
     let [x, z] = warp(u, v);
     if !s.free(x, z, pad) || s.city.strips_at(x, z, 1.5).next().is_some() {
         return;

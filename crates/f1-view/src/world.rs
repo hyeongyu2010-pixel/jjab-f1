@@ -333,6 +333,9 @@ impl WorldView {
                 figure.helmet_on = person.ped.helmet;
                 figure.head_visible = true;
                 figure.walk(&mut self.people, &person.ped, [0., 0.], d.dt);
+                if world.purse.as_ref().is_some_and(|p| p.filling == Some(n)) {
+                    figure.grab(world.time);
+                }
                 figure.draw(&self.people, r, mask);
             } else if let Some(car) = player.car.and_then(|id| world.car(id)) {
                 if let Some(v) = self.cars.get(&car.id) {

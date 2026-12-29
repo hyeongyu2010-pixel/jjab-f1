@@ -1,8 +1,11 @@
 //! 은행 돈가방, 돈, 차고: 훔친 돈은 경찰을 따돌려야 내 돈이 된다.
 
 use super::*;
+use std::f64::consts::PI;
+
 use crate::city::roads::roads;
 use crate::city::venue::VenueKind;
+use crate::jsmath::atan2;
 use crate::paint::Paint;
 use crate::ped::PedState;
 
@@ -120,7 +123,7 @@ impl World {
             && p.mode == PlayerMode::Foot
             && p.tr.is_none()
             && q.ped.state == PedState::Ground
-            && hypot(at[0] - VAULT[0], at[1] - VAULT[1]) < 2.8
+            && hypot(at[0] - VAULT[0], at[1] - VAULT[1]) < 2.1
             && (q.ped.p[1] - v.floor).abs() < 1.5
     }
 
@@ -358,6 +361,12 @@ impl World {
                 self.panic(VenueKind::Bank);
                 self.crime(Crime::Bank);
                 self.sw = sw;
+            }
+            // 돈 탁자를 보고 선다
+            if let (Some(p), Some(v)) = (self.players[n].ped.as_mut(), bank) {
+                let [x, z] = v.turn(0.0, -1.0);
+                let by = (atan2(-x, -z) - p.ped.yaw + PI).rem_euclid(2.0 * PI) - PI;
+                p.ped.yaw += by * (h * 7.0).min(1.0);
             }
             let more = (h / FILL).min(1.0 - t.fill);
             t.fill += more;

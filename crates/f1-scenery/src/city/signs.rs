@@ -6,7 +6,7 @@ use f1_core::track::hash;
 use f1_gen::paint::{Canvas, TextAlign, TextBaseline};
 
 use super::facade::fronts;
-use super::{Layer, Site, P};
+use super::{shopfront, Layer, Site, P};
 use crate::builder::*;
 use crate::canvas::finish;
 use crate::types::*;
@@ -184,7 +184,7 @@ pub(super) fn board(m: &mut Mesh, q: &Board, thick: f64) {
 }
 
 pub(super) fn signs(b: &mut Builder, s: &Site) {
-    let mut l = Layer::default();
+    let (mut l, mut glass, mut cloth) = (Layer::default(), Layer::default(), Layer::default());
     let wide = |i: usize| {
         let (c, r) = ((i % 2) as f64, (i / 2) as f64);
         [
@@ -246,6 +246,16 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
                         },
                         0.22,
                     );
+                    if f == 0 && s.race.is_none() {
+                        shopfront::front(
+                            glass.at(a[0], a[1]),
+                            cloth.at(a[0], a[1]),
+                            id,
+                            at(mid - long * 0.5),
+                            at(mid + long * 0.5),
+                            y,
+                        );
+                    }
                 }
             }
             // 벽에서 튀어나온 세로 간판
@@ -282,4 +292,18 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
         ..Default::default()
     });
     l.flush(b, "signs", m, BOTH);
+    if s.race.is_some() {
+        return;
+    }
+    let tex = b.tex(shopfront::atlas());
+    let m = b.mat(Material {
+        textures: [Some(tex), None, None, None],
+        emissive: [0.24; 3],
+        emissive_map: Some(tex),
+        roughness: 0.22,
+        ..Default::default()
+    });
+    glass.flush(b, "shopfronts", m, (false, true));
+    let vc = b.shared.vc;
+    cloth.flush(b, "awnings", vc, BOTH);
 }

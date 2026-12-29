@@ -2,11 +2,14 @@
 //!
 //! 시가지 서킷은 도시 위에 도로 리본, 방호벽, 피트, 관중석을 얹는다.
 
+mod bank;
 mod facade;
 mod ground;
 mod props;
+mod shopfront;
 mod signs;
 mod sky;
+mod street;
 mod strips;
 mod tower;
 mod venues;
@@ -177,6 +180,7 @@ fn town(b: &mut Builder, city: &City, race: Option<(&Track, &Terrain)>) {
     facade::buildings(b, &site);
     signs::signs(b, &site);
     props::props(b, &site);
+    street::street(b, &site);
     venues::venues(b, &site);
     tower::tower(b, &site);
     sky::surroundings(b, &site);

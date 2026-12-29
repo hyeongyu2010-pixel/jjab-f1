@@ -1,6 +1,6 @@
 //! 해온타워: 로비, 승강기, 전망대. 자리와 바닥은 [`Venue`]가 맡는다.
 
-use super::venue::{Venue, VenueKind};
+use super::venue::{Venue, VenueKind, VAULT_HALF, VAULT_WALL};
 use super::{City, Post, Wall};
 use crate::jsmath::{cos, hypot, sin};
 
@@ -143,6 +143,28 @@ impl City {
         }
         let q = v.local(eye[0], eye[2]);
         let (hx, hz) = (v.half[0] - 0.4, v.half[1] - 0.4);
+        let to = v.local(at[0], at[2]);
+        let mut q = q;
+        if v.kind != VenueKind::Showroom && to[1] < hz && q[1] > hz {
+            // 문으로 들여다볼 수 없으면 앞벽 안쪽에 선다
+            let (door, w) = v.door();
+            let x = to[0] + (q[0] - to[0]) * (hz - to[1]) / (q[1] - to[1]);
+            if (x - door).abs() > w - 0.5 || (q[0] - door).abs() > w - 0.35 {
+                q = [x, hz];
+            }
+        }
+        if v.kind == VenueKind::Bank {
+            // 금고 안에서는 금고 벽 사이에, 밖에서는 금고 앞벽 밖에 머문다
+            let vault = to[1] < VAULT_WALL && to[0].abs() < VAULT_HALF;
+            let (wide, z0, z1) = if vault {
+                (VAULT_HALF - 0.3, -hz, VAULT_WALL - 0.5)
+            } else {
+                (hx, VAULT_WALL + 0.35, f64::MAX)
+            };
+            let p = v.world(q[0].clamp(-wide, wide), q[1].clamp(z0, z1));
+            let top = if vault { 3.2 } else { v.h - 0.4 };
+            return Some([p[0], eye[1].clamp(v.floor + 0.2, v.floor + top), p[1]]);
+        }
         let p = v.world(q[0].clamp(-hx, hx), q[1].max(-hz));
         Some([p[0], eye[1].min(v.floor + v.h - 0.3), p[1]])
     }

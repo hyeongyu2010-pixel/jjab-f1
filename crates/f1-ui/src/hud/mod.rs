@@ -294,6 +294,9 @@ impl Hud {
         if let Some(q) = &state.wanted {
             wanted(p, q, a, split);
         }
+        if let Some(f) = state.bag {
+            bag_ring(p, Vec2::new(a.cx(), a.cy()), f);
+        }
         if let Some((sum, loot)) = state.money {
             let s = style(if split { 15. } else { 20. }, 800, WHITE).shadowed();
             let y = a.y + if split { 14. } else { 18. };
@@ -979,6 +982,31 @@ fn prompts(
         }
     }
     hit
+}
+
+/// 돈가방이 차는 고리.
+fn bag_ring(p: &mut Painter, c: Vec2, fill: f32) {
+    const R: f32 = 34.;
+    p.circle(c.x, c.y, R + 8., ASPH);
+    let mut arc = |to: f32, color| {
+        let mut path = PathBuilder::default();
+        let n = (to * 48.).ceil().max(1.) as usize;
+        for i in 0..=n {
+            let t = to * i as f32 / n as f32 * std::f32::consts::TAU;
+            let q = c + Vec2::new(t.sin(), -t.cos()) * R;
+            if i == 0 {
+                path.move_to(q);
+            } else {
+                path.line_to(q);
+            }
+        }
+        p.cv.stroke_path(&path, 7., LineCap::Round, LineJoin::Round, color);
+    };
+    arc(1., rgb(0x4a4f55));
+    arc(fill.clamp(0.01, 1.), rgb(0xffc93c));
+    let s = style(17., 800, WHITE).num();
+    let at = rect(c.x - R, c.y - 12., R * 2., 24.);
+    p.center(s, at, &format!("{}%", (fill * 100.).round()));
 }
 
 /// A filled map pin with its tip at `tip` (big map destination).

@@ -221,6 +221,16 @@ impl HumanView {
         self.head_visible = true;
     }
 
+    /// Both hands go out in turn for something in front at table height.
+    /// Call after [`HumanView::walk`].
+    pub fn grab(&mut self, time: f64) {
+        for (left, s) in [(true, -1.0), (false, 1.0)] {
+            let u = 0.5 + 0.5 * (time * 6.0).sin() * s;
+            let at = DVec3::new(s * (0.13 + 0.05 * u), 0.98 + 0.1 * u, -0.24 - 0.24 * u);
+            self.rig.hand(left, at, DVec3::new(s * 0.6, 0.7, 0.25));
+        }
+    }
+
     /// Seats the figure in a car: head at the eye point, hands on the wheel.
     /// Call after [`CarView::update`].
     pub fn sit(&mut self, view: &CarView, car: &Car) {

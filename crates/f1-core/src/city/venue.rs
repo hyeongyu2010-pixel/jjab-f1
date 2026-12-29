@@ -33,6 +33,10 @@ pub struct Venue {
 /// 건물을 그릴 준비가 되기 전에는 세우지 않는다.
 pub(super) const READY: bool = true;
 
+/// 은행 금고 앞벽의 `z`와 금고의 반 너비 (건물 좌표).
+pub const VAULT_WALL: f64 = -8.6;
+pub const VAULT_HALF: f64 = 4.0;
+
 /// 앞마당의 경사로 길이.
 pub const APRON: f64 = 5.0;
 
@@ -333,6 +337,17 @@ impl Venue {
                 for x in [-8.0, 8.0] {
                     posts.push(post(x, 5.0, 0.4, h));
                 }
+                // 금고의 앞벽과 옆벽, 열린 문, 돈 탁자
+                let (z, w) = (VAULT_WALL, VAULT_HALF);
+                for side in [-1.0, 1.0] {
+                    walls.push(wall([side * hx, z], [side * 1.1, z]));
+                    walls.push(wall([side * w, z], [side * w, -hz]));
+                    walls.push(wall([side * 1.3, -12.05], [side * 1.3, -hz]));
+                    posts.push(post(side * 2.9, -11.4, 0.6, 0.9));
+                }
+                walls.push(wall([-1.9, z + 0.3], [-4.2, z + 2.3]));
+                walls.push(wall([-1.3, -12.05], [1.3, -12.05]));
+                walls.push(wall([-w, -13.3], [w, -13.3]));
             }
             _ => {}
         }

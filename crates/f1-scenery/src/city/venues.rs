@@ -1,12 +1,12 @@
 //! 안에 들어갈 수 있는 건물: 매장, 은행, 경찰서, 도색점. 매장의 유리는 `f1-view`가 그린다.
 
-use f1_core::city::venue::{Venue, VenueKind, APRON};
+use f1_core::city::venue::{Venue, VenueKind, APRON, VAULT_WALL};
 use f1_core::jsmath::{cos, sin};
 use f1_gen::paint::{Canvas, TextAlign, TextBaseline};
 
 use super::facade::cuboid;
 use super::signs::{board, Board};
-use super::{Site, P};
+use super::{bank, Site, P};
 use crate::builder::*;
 use crate::canvas::finish;
 use crate::types::*;
@@ -255,18 +255,20 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
                 }
             }
             VenueKind::Bank => {
-                for x in [-(hx + 3.0) * 0.5, (hx + 3.0) * 0.5] {
-                    let half = (hx - 3.0) * 0.5;
-                    room.cube([x, -3.0], [half, 0.4], [0.0, 1.15], hex("#6b4a30"));
-                    room.cube([x, -3.0], [half, 0.06], [1.15, 2.3], hex("#8fa9b5"));
-                    room.cube([x, -3.0], [half, 0.2], [2.3, h], pale);
-                }
-                for x in [-8.0, 8.0] {
-                    room.cube([x, 5.0], [0.35, 0.35], [0.0, h], hex("#efe7d6"));
-                }
-                // 금고 문
-                room.cube([0.0, -hz + 0.3], [2.0, 0.25], [0.0, 3.6], hex("#565d63"));
-                room.cube([0.0, -hz + 0.62], [0.9, 0.06], [1.2, 2.6], hex("#c9b27a"));
+                let mut glass = Shell {
+                    v,
+                    m: Mesh::default(),
+                };
+                bank::inside(&mut room, &mut glow, &mut glass, v);
+                let clear = b.mat(Material {
+                    color: [0.66, 0.82, 0.86, 0.2],
+                    roughness: 0.05,
+                    blend: Blend::Alpha,
+                    double_sided: true,
+                    ..Default::default()
+                });
+                let id = glam::DMat4::IDENTITY;
+                b.add_mesh("venue", glass.m, clear, id, (false, false));
             }
             VenueKind::Police => {
                 room.cube([0.0, -6.0], [5.0, 0.5], [0.0, 1.1], hex("#17305c"));
@@ -303,15 +305,20 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
             },
             0.16,
         );
-        if v.kind == VenueKind::Showroom {
-            // 안쪽 벽의 이름판
+        // 안쪽 벽의 이름판: 반 너비, 벽의 z, 높이
+        let inner_plate = match v.kind {
+            VenueKind::Showroom => Some((7.2, -hz + 0.34, 2.6)),
+            VenueKind::Bank => Some((5.6, VAULT_WALL + 0.12, 4.05)),
+            _ => None,
+        };
+        if let Some((w, z, y)) = inner_plate {
             board(
                 &mut plate,
                 &Board {
-                    a: v.world(-7.2, -hz + 0.34),
-                    b: v.world(7.2, -hz + 0.34),
-                    y0: v.floor + 2.6,
-                    y1: v.floor + 4.4,
+                    a: v.world(-w, z),
+                    b: v.world(w, z),
+                    y0: v.floor + y,
+                    y1: v.floor + y + w * 0.25,
                     uv: [0.0, 1.0 - (row + 1.0) * 0.25, 1.0, 1.0 - row * 0.25],
                 },
                 0.03,
@@ -327,7 +334,7 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
 }
 
 /// 화분에 심은 키 큰 풀.
-fn plant(o: &mut Shell, at: [f64; 2]) {
+pub(super) fn plant(o: &mut Shell, at: [f64; 2]) {
     o.cube(at, [0.36, 0.36], [0.0, 0.62], hex("#e8e4dc"));
     let [x, z] = at;
     for i in 0..11 {
