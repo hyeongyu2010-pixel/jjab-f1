@@ -953,3 +953,27 @@ fn hostile_snapshots_do_not_crash_the_host() {
         assert!(host.cars.len() <= 40 && host.ropes.len() <= 16);
     }
 }
+
+#[test]
+fn a_repair_on_the_spot_reaches_the_other_peer() {
+    let _alone = alone();
+    let mut d = Duel::new(free_port(), false, VehicleId::F1);
+    d.race();
+    let mine = driven(&d.worlds[1]).unwrap();
+    let nid = nid_of(&d.worlds[1], mine);
+    let c = &mut d.worlds[1].cars[mine];
+    c.damage = 0.8;
+    c.dm.f = 0.8;
+    c.lost[0] = true;
+    for _ in 0..90 {
+        d.step();
+    }
+    let seen = by_nid(&d.worlds[0], nid).unwrap();
+    assert!(d.worlds[0].cars[seen].lost[0]);
+    assert!(d.worlds[1].repair_here(0));
+    for _ in 0..90 {
+        d.step();
+    }
+    let c = &d.worlds[0].cars[seen];
+    assert!(c.damage == 0.0 && !c.lost.contains(&true), "{}", c.damage);
+}

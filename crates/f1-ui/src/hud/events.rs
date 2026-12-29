@@ -232,6 +232,7 @@ impl Hud {
                     };
                     huds[n].message(&t, 5.);
                 }
+                EventKind::Repair { .. } => huds[n].message("수리 완료", 1.8),
                 EventKind::Tow { .. } => {
                     let t = if w.options.auto_tow {
                         "견인차가 자동으로 오고 있어요"

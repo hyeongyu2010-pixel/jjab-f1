@@ -510,7 +510,7 @@ impl World {
         c.kin = false;
     }
 
-    fn drop_tow(&mut self) {
+    pub(crate) fn drop_tow(&mut self) {
         let Some(t) = self.tow.take() else { return };
         for i in [t.c, t.v] {
             let c = &mut self.cars[i];
@@ -920,6 +920,9 @@ impl World {
         // 날아서 옮겨 간 경우 트랙 위치를 맞춘다
         if d > 60.0 {
             c.loc.i = at;
+            for w in &mut c.wh {
+                w.o.i = at;
+            }
         }
         if e.racer {
             let x = self.net.as_deref_mut().expect("online");

@@ -129,6 +129,10 @@ pub enum EventKind {
         tyre: Option<TyreId>,
         fix: bool,
     },
+    /// 제자리 수리를 했다.
+    Repair {
+        car: usize,
+    },
     Retire {
         car: usize,
         npc: usize,
@@ -225,6 +229,7 @@ impl EventKind {
             E::Lap { .. } => "lap",
             E::Finish { .. } => "finish",
             E::Pit { .. } => "pit",
+            E::Repair { .. } => "repair",
             E::Retire { .. } => "retire",
             E::PitSoon { .. } => "pitsoon",
             E::PitNow { .. } => "pitnow",

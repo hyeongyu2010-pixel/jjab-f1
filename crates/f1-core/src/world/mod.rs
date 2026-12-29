@@ -19,6 +19,7 @@ mod events;
 mod foot;
 mod net;
 mod race;
+mod repair;
 mod rng;
 mod service;
 mod traffic;
@@ -738,7 +739,16 @@ impl World {
             }
         }
         if let Some(mut tow) = self.tow.take() {
-            if !tow.step(self, &*track, h) {
+            let done = tow.step(self, &*track, h);
+            // 바퀴의 트랙 위치도 차와 함께 옮긴다. 원본은 부서진 자리의 값을 남겨 두어,
+            // 내려놓으면 먼 곳의 땅 높이를 읽고 차가 공중에서 떨어졌다.
+            for i in [tow.c, tow.v] {
+                let c = &mut self.cars[i];
+                for w in &mut c.wh {
+                    w.o.i = c.loc.i;
+                }
+            }
+            if !done {
                 self.tow = Some(tow);
             }
         }

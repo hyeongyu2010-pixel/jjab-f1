@@ -638,6 +638,17 @@ impl HudState {
                 },
             );
         }
+        if car.is_some_and(|i| player.mode == PlayerMode::Drive && w.needs_repair(i)) {
+            let at = usize::from(list.first().is_some_and(|p| p.kind == PromptKind::Tow));
+            list.insert(
+                at,
+                Prompt {
+                    key: key(Act::repair),
+                    text: "제자리 수리".into(),
+                    kind: PromptKind::Hint,
+                },
+            );
+        }
         let spare = w.spare().is_some();
         if spare || w.broken() != f1_core::world::Broken::No {
             let at = usize::from(list.first().is_some_and(|p| p.kind == PromptKind::Tow));

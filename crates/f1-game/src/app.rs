@@ -525,6 +525,9 @@ impl App {
                     Act::tow => {
                         w.call_tow();
                     }
+                    Act::repair => {
+                        w.repair_here(n);
+                    }
                     Act::again if w.broken() != f1_core::world::Broken::No => {
                         if w.net.is_some() {
                             w.respawn();
