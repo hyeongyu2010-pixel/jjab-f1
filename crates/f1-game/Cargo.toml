@@ -19,4 +19,5 @@ f1-net = { path = "../f1-net" }
 f1-render = { path = "../f1-render" }
 f1-scenery = { path = "../f1-scenery" }
 f1-ui = { path = "../f1-ui" }
+f1-update = { path = "../f1-update" }
 f1-view = { path = "../f1-view" }

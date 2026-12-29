@@ -328,7 +328,17 @@ fn send_snap(session: &mut Session, peer: PeerId, from: u32, seq: u32, s: &Snaps
 }
 
 fn protocol() -> Protocol {
-    Protocol::new("f1-circuit-racer", VERSION).expect("fixed, valid name")
+    protocol_of(VERSION)
+}
+
+fn protocol_of(version: u16) -> Protocol {
+    Protocol::new("f1-circuit-racer", version).expect("fixed, valid name")
+}
+
+/// The other protocol versions whose rooms are listed, only to say that they
+/// are different.
+fn other_versions() -> impl Iterator<Item = u16> {
+    (1..=VERSION + 3).filter(|&v| v != VERSION)
 }
 
 /// A number that differs between runs, for connection attempts and seeds.
@@ -363,6 +373,8 @@ pub struct Net {
     now: u64,
     role: Role,
     browser: Option<Browser>,
+    /// Listeners for rooms of other versions.
+    others: Vec<(u16, Browser)>,
     state: State,
     profile: NetProfile,
     notice: Option<String>,
@@ -377,6 +389,7 @@ impl Net {
             now: 0,
             role: Role::Idle,
             browser: None,
+            others: Vec::new(),
             state: State::default(),
             profile,
             notice: None,
@@ -584,6 +597,9 @@ impl Net {
         match self.role {
             Role::Idle => {
                 if let Some(b) = &mut self.browser {
+                    let _ = b.poll(self.now);
+                }
+                for (_, b) in &mut self.others {
                     let _ = b.poll(self.now);
                 }
             }
@@ -942,7 +958,7 @@ impl Net {
                 Event::Disconnected { reason, .. } => {
                     gone = Some(match reason {
                         Disconnect::ServerFull => "방이 꽉 찼어요",
-                        _ if !c.welcomed => "방에 들어가지 못했어요",
+                        _ if !c.welcomed => "방에 들어가지 못했어요. 게임 버전이 같은지 확인하세요",
                         _ => "방장이 나갔어요",
                     });
                 }
@@ -1139,13 +1155,23 @@ impl LanBackend for Net {
     fn rooms(&mut self) -> Vec<Room> {
         if self.browser.is_none() {
             self.browser = Browser::listen(protocol(), self.config.discovery).ok();
+            self.others = other_versions()
+                .filter_map(|v| {
+                    let b = Browser::listen(protocol_of(v), self.config.discovery);
+                    b.ok().map(|b| (v, b))
+                })
+                .collect();
         }
         let Some(b) = &self.browser else {
             return Vec::new();
         };
-        b.rooms()
-            .iter()
-            .map(|r| {
+        let same = b.rooms().iter().map(|r| (None, r));
+        let other = self.others.iter().flat_map(|(v, b)| {
+            let newer = Some(*v > VERSION);
+            b.rooms().iter().map(move |r| (newer, r))
+        });
+        same.chain(other)
+            .map(|(newer, r)| {
                 let meta: serde_json::Value =
                     serde_json::from_slice(r.room.metadata()).unwrap_or_default();
                 Room {
@@ -1156,6 +1182,7 @@ impl LanBackend for Net {
                     free: meta["free"].as_bool().unwrap_or(false),
                     players: meta["players"].as_u64().unwrap_or(1).min(8) as usize,
                     racing: meta["racing"].as_bool().unwrap_or(false),
+                    newer,
                 }
             })
             .collect()
@@ -1235,6 +1262,7 @@ impl LanBackend for Net {
             self.notice = Some("방 목록에 알리지 못했어요. 주소로 접속하게 하세요".into());
         }
         self.browser = None;
+        self.others.clear();
         self.state = State {
             cfg: self.state.cfg.clone(),
             ..State::default()

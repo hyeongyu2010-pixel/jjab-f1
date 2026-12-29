@@ -46,6 +46,7 @@ use std::{cell::RefCell, rc::Rc, sync::mpsc, sync::Arc, time::Instant};
 
 #[path = "lan.rs"]
 pub(crate) mod lan;
+pub(crate) mod update;
 
 /// The original never simulates more than 50 ms in one frame.
 const MAX_STEPS: u32 = 3;
@@ -134,6 +135,7 @@ pub struct App {
     ear: DVec3,
     quality: Quality,
     lan: lan::Link,
+    pub(crate) updater: update::Updater,
     random: u64,
     pub ticks: u32,
     pub error: Option<String>,
@@ -241,6 +243,7 @@ impl App {
             ear: DVec3::ZERO,
             quality,
             lan,
+            updater: Default::default(),
             random: 0x2545_f491_4f6c_dd1d,
             ticks: 0,
             error: None,
@@ -424,6 +427,17 @@ impl App {
         }));
     }
 
+    /// Tell the updater where the player is, and close for an update.
+    fn update_frame(&mut self) {
+        let idle = matches!(self.state, State::Menu) && !self.lan.live();
+        if idle && self.circuit.is_some() && self.ticks > 30 {
+            self.updater.menu_shown();
+        }
+        let shown = self.ui.menu.update_open();
+        self.updater.frame(idle, shown, &mut self.ui.menu.update);
+        self.quit |= idle && self.updater.restart_due();
+    }
+
     /// Write the settings and records now.
     pub fn save(&mut self) {
         self.save_at = None;
@@ -552,6 +566,7 @@ impl App {
                     }
                 }
             }
+            MenuAction::Update(a) => self.updater.act(*a, self.store.as_mut()),
             MenuAction::CallCar(kind) => {
                 if let State::Race(race) = &mut self.state {
                     race.world.call_own(race.spray, *kind);
@@ -718,6 +733,7 @@ impl App {
         self.walk_mouse();
         self.poll_loading();
         self.lan_frame();
+        self.update_frame();
         if matches!(self.state, State::Menu) && self.showcase.is_none() {
             self.stage_car();
         }

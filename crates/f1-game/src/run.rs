@@ -21,6 +21,7 @@ pub fn play(quality: Option<String>) -> Result<(), String> {
     }
     let mut game = App::new(settings, None)?;
     game.store = store;
+    game.updater.enable(game.store.as_ref());
     let (mut app, mut audio) = create(game);
     engine::host::run(
         &mut app,
@@ -34,7 +35,12 @@ pub fn play(quality: Option<String>) -> Result<(), String> {
     )
     .map_err(host_error)?;
     app.game.save();
-    app.game.error.map_or(Ok(()), Err)
+    let updater = std::mem::take(&mut app.game.updater);
+    let error = app.game.error.take();
+    // The new version opens the saved files, so let go of them first.
+    drop((app, audio));
+    updater.install()?;
+    error.map_or(Ok(()), Err)
 }
 
 /// The engine's `--engine-test` requests, without a window.

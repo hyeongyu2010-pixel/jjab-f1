@@ -1,0 +1,135 @@
+# Builds the game for Windows and macOS, signs a manifest and makes a DRAFT
+# release. Nothing reaches players until the draft is published by hand.
+# See docs/RELEASE.md.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "버전 (예: 1.0.0)"
+        required: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: macos-latest
+            name: macos-arm64
+          - os: macos-15-intel
+            name: macos-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.1
+      - id: version
+        shell: bash
+        env:
+          WANTED: ${{ inputs.version || github.ref_name }}
+        run: |
+          v="${WANTED#v}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version must look like 1.2.3"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - if: runner.os == 'Windows'
+        run: ./scripts/setup-engine.ps1
+      - if: runner.os != 'Windows'
+        run: sh scripts/setup-engine.sh
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test -p f1-update
+      - run: cargo build --release -p f1-game
+        env:
+          F1_VERSION: ${{ steps.version.outputs.version }}
+      - shell: bash
+        run: |
+          mkdir out
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/f1-game.exe out/JJAB-F1-windows-x64.exe
+          else
+            cp target/release/f1-game out/f1-game
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  draft:
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          WANTED: ${{ inputs.version || github.ref_name }}
+        run: |
+          v="${WANTED#v}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version must look like 1.2.3"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: parts
+      - name: Make the macOS app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          app="dist/JJAB F1.app"
+          mkdir -p "$app/Contents/MacOS"
+          lipo -create -output "$app/Contents/MacOS/jjab-f1" parts/macos-arm64/f1-game parts/macos-x64/f1-game
+          chmod +x "$app/Contents/MacOS/jjab-f1"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleName</key><string>JJAB F1</string>
+          <key>CFBundleIdentifier</key><string>io.github.hyeongyu2010-pixel.jjab-f1</string>
+          <key>CFBundleExecutable</key><string>jjab-f1</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$VERSION</string>
+          <key>CFBundleVersion</key><string>$VERSION</string>
+          <key>NSHighResolutionCapable</key><true/>
+          <key>NSLocalNetworkUsageDescription</key><string>LAN 게임을 찾고 함께 달리기 위해 필요합니다.</string>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - "$app"
+          codesign --verify --strict "$app"
+          COPYFILE_DISABLE=1 tar -czf dist/JJAB-F1-macos-universal.tar.gz -C dist "JJAB F1.app"
+          cp parts/windows-x64/JJAB-F1-windows-x64.exe dist/
+      # The signing tool is built before the key is given to any step.
+      - run: sh scripts/setup-engine.sh
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo build -p f1-update --bin f1-release
+      - name: Sign the manifest
+        env:
+          F1_SIGNING_KEY: ${{ secrets.F1_SIGNING_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          ./target/debug/f1-release manifest "$VERSION" dist
+          windows-x64=JJAB-F1-windows-x64.exe
+          macos-universal=JJAB-F1-macos-universal.tar.gz
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          printf '%s\n' "- 여기에 바뀐 내용을 적어 주세요." > notes.md
+          gh release create "v$VERSION" --draft --title "v$VERSION" --notes-file notes.md \
+            --target "$GITHUB_SHA" \
+            dist/JJAB-F1-windows-x64.exe dist/JJAB-F1-macos-universal.tar.gz \
+            dist/manifest.json dist/manifest.sig

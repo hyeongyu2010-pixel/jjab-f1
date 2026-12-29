@@ -112,7 +112,13 @@ impl Menu {
             let r = c.take(2. + 22. + 21.25 + 2. + 21. + 2.);
             c.y += 8.;
             if pick_card(g, p, idx("oRooms", i), r, false) {
-                ctx.lan.join(&nick(ctx), &room.id);
+                match room.newer {
+                    None => ctx.lan.join(&nick(ctx), &room.id),
+                    Some(true) => self.toast("상대의 게임이 더 새 버전이에요. 업데이트하세요"),
+                    Some(false) => {
+                        self.toast("상대의 게임이 예전 버전이에요. 상대가 업데이트해야 해요")
+                    }
+                }
             }
             let track = ctx
                 .tracks
@@ -137,6 +143,11 @@ impl Menu {
                 room.players,
                 if room.racing { ", 경기 중" } else { "" }
             );
+            let detail = match room.newer {
+                None => detail,
+                Some(true) => format!("{} · 버전이 달라요: 내 게임을 업데이트하세요", room.host),
+                Some(false) => format!("{} · 버전이 달라요: 상대가 업데이트해야 해요", room.host),
+            };
             p.clipped(
                 style(14., 400, MUTE),
                 r.x + 15.,

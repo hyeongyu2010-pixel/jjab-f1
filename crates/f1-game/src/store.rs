@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 const KEY: &str = "settings";
 const RECORDS: &str = "board";
 const PRESENTATION: &str = "presentation";
+const UPDATE: &str = "update";
 const LIMIT: usize = 1 << 20;
 
 /// The storage, and whether the leaderboard was read from it.
@@ -48,6 +49,23 @@ impl Store {
         let lines: Vec<&str> = keys.iter().map(String::as_str).collect();
         self.0
             .put(PRESENTATION, lines.join("\n").as_bytes())
+            .map_err(|e| format!("storage: {e:?}"))
+    }
+
+    /// Whether to look for updates, and the version not to offer again.
+    pub fn update_choice(&self) -> (bool, String) {
+        let data = String::from_utf8_lossy(self.0.get(UPDATE).unwrap_or_default());
+        let mut lines = data.lines();
+        (
+            lines.next() != Some("off"),
+            lines.next().unwrap_or_default().into(),
+        )
+    }
+
+    pub fn save_update_choice(&mut self, auto: bool, skipped: &str) -> Result<(), String> {
+        let auto = if auto { "on" } else { "off" };
+        self.0
+            .put(UPDATE, format!("{auto}\n{skipped}").as_bytes())
             .map_err(|e| format!("storage: {e:?}"))
     }
 

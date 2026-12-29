@@ -3,6 +3,7 @@ mod dialogs;
 mod livery;
 mod online;
 mod tabs;
+mod update;
 
 use crate::bindings::Bindings;
 use crate::gui::{id, idx, Gui, Id, Kind, Nav};
@@ -22,6 +23,7 @@ use std::collections::HashMap;
 
 pub use dialogs::{ResultRow, Results};
 pub(crate) use tabs::design_col;
+pub use update::{UpdateAction, UpdateState, UpdateView};
 
 /// What the menu needs to know about a circuit.
 #[derive(Clone, Debug)]
@@ -157,6 +159,8 @@ pub enum MenuAction {
     PaintBuy(Option<Paint>, Option<Paint>),
     /// Have this car of one's own brought to the player in the city.
     CallCar(VehicleId),
+    /// Something asked of the updater.
+    Update(UpdateAction),
 }
 
 pub struct MenuCtx<'a> {
@@ -199,6 +203,10 @@ pub struct Menu {
     painting: livery::Painting,
     pub(crate) driver_soon: f32,
     pub(crate) chat_draft: String,
+    /// What the game's updater has to say.
+    pub update: UpdateView,
+    /// The version already offered once.
+    offered: String,
 }
 
 pub(crate) fn thousands(v: f64) -> String {
@@ -380,6 +388,7 @@ impl Menu {
     pub fn draw(&mut self, g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx) {
         let size = g.size;
         let narrow = size.x <= 820.;
+        self.offer_update(ctx);
         let head = self.header(g, p, ctx, narrow);
         let panel = if narrow {
             let h = (size.y * 0.58).min(size.y - head);
@@ -451,7 +460,13 @@ impl Menu {
             "소리 꺼짐"
         };
         let mode = format!("조작: {}", dialogs::mode_name(&ctx.settings.input_mode));
-        let labels = [mode.as_str(), "그래픽", "키 설정", sound];
+        let mut labels = vec![mode.as_str(), "그래픽", "키 설정", sound];
+        // No updating while in a LAN room.
+        if let Some(l) = self.update.button() {
+            if ctx.lan.lobby().is_none() {
+                labels.push(l);
+            }
+        }
         let font = style(if narrow { 14. } else { 16. }, 600, INK);
         let pad = if narrow { 9. } else { 14. };
         let widths: Vec<f32> = labels
@@ -508,6 +523,7 @@ impl Menu {
                     }
                     1 => self.open_graphics(),
                     2 => self.open_keys(),
+                    4 => self.open_update(),
                     _ => {
                         ctx.settings.snd = !ctx.settings.snd;
                         ctx.dirty = true;

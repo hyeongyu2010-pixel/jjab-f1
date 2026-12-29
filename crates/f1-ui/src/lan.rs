@@ -13,6 +13,9 @@ pub struct Room {
     pub free: bool,
     pub players: usize,
     pub racing: bool,
+    /// Set when the room runs another version of the game, which cannot be
+    /// joined: whether that one is the newer.
+    pub newer: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

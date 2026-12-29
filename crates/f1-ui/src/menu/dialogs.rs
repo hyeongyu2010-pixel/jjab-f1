@@ -111,6 +111,7 @@ pub(crate) enum Dialog {
     Spray(Spray),
     /// The cars bought in the city, to call one of them.
     Garage(Vec<VehicleId>),
+    Update,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -135,7 +136,7 @@ pub(crate) struct Rebind {
 const PAD_WAIT: f32 = 6.;
 
 impl Menu {
-    fn open(&mut self, d: Dialog) {
+    pub(super) fn open(&mut self, d: Dialog) {
         self.rebind = None;
         self.card_h = 0.;
         self.dialogs.push(d);
@@ -384,6 +385,7 @@ impl Menu {
             Dialog::Spray(q) => self.spray(g, p, ctx, &mut c, q),
             Dialog::Garage(cars) => self.garage(g, p, ctx, &mut c, &cars),
             Dialog::Records { track, car } => self.records(g, p, ctx, &mut c, track, car),
+            Dialog::Update => self.update_dialog(g, p, ctx, &mut c),
         };
         let bottom = c.y + 22.;
         g.end_scroll(p, bottom);
@@ -398,7 +400,7 @@ impl Menu {
     }
 
     /// Title row with a close button; returns the button.
-    fn heading(
+    pub(super) fn heading(
         &mut self,
         g: &mut Gui,
         p: &mut Painter,
@@ -903,7 +905,7 @@ impl Menu {
         first
     }
 
-    fn menu_button(
+    pub(super) fn menu_button(
         g: &mut Gui,
         p: &mut Painter,
         c: &mut Col,
