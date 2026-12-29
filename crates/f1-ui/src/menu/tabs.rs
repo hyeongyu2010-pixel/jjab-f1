@@ -555,9 +555,9 @@ impl Menu {
         c: &mut Col,
     ) {
         let modes = ["race", "time", "free"];
-        let guide_key = crate::input::key_name(ctx.bindings.key(crate::bindings::Act::guide, 0));
-        let tyre_key = crate::input::key_name(ctx.bindings.key(crate::bindings::Act::tyre, 0));
-        let god_key = crate::input::key_name(ctx.bindings.key(crate::bindings::Act::god, 0));
+        let guide_key = key_with(ctx, crate::bindings::Act::guide);
+        let tyre_key = key_with(ctx, crate::bindings::Act::tyre);
+        let god_key = key_with(ctx, crate::bindings::Act::god);
         let s = &mut *ctx.settings;
         let mut dirty = false;
         c.h2(p, 18., "모드");
@@ -758,7 +758,20 @@ impl Menu {
         } else {
             String::new()
         };
-        c.note(p, &format!("달리면서 스페이스(F1은 C)를 누른 채 꺾으면 뒤가 미끄러집니다. 꺾은 만큼 각도가 커지고, 키를 놓으면 다시 잡힙니다. 오래 미끄러질수록 부스터가 3단계까지 모이고, 키를 놓는 순간 튀어 나갑니다.{best}"));
+        let (press, release) = if ctx.pad {
+            let hint = |a| crate::pad::hint(ctx.bindings, true, a);
+            (
+                format!(
+                    "{}(F1은 {})",
+                    hint(crate::bindings::Act::boost),
+                    hint(crate::bindings::Act::drift)
+                ),
+                "버튼을",
+            )
+        } else {
+            ("스페이스(F1은 C)".to_string(), "키를")
+        };
+        c.note(p, &format!("달리면서 {press}를 누른 채 꺾으면 뒤가 미끄러집니다. 꺾은 만큼 각도가 커지고, {release} 놓으면 다시 잡힙니다. 오래 미끄러질수록 부스터가 3단계까지 모이고, {release} 놓는 순간 튀어 나갑니다.{best}"));
         dirty |= c.check(g, p, "dbo", "드리프트 부스터", &mut s.dboost);
         c.h2(p, 18., "조향 방식");
         let sel = position(&["key", "mouse"], &s.steer.as_str());
@@ -782,7 +795,7 @@ impl Menu {
             s.assist.line = i == 0;
             dirty = true;
         }
-        c.note(p, &format!("추천 주행 라인을 바닥에 초록(가속)·노랑·빨강(감속)으로 표시합니다. 달리는 중에는 {guide_key} 키로 켜고 끕니다."));
+        c.note(p, &format!("추천 주행 라인을 바닥에 초록(가속)·노랑·빨강(감속)으로 표시합니다. 달리는 중에는 {guide_key} 켜고 끕니다."));
         c.h2(p, 18., "피트 타이어 교체");
         let pit = ["same", "soft", "medium", "hard", "keep"];
         let labels = ["같은 타이어", "소프트", "미디엄", "하드", "교체 안 함"];
@@ -791,7 +804,7 @@ impl Menu {
             s.pit_t = pit[i].into();
             dirty = true;
         }
-        c.note(p, &format!("피트에 멈추면 고른 타이어로 바꿉니다. 달리는 중에는 {tyre_key} 키로 다음에 끼울 타이어를 고릅니다."));
+        c.note(p, &format!("피트에 멈추면 고른 타이어로 바꿉니다. 달리는 중에는 {tyre_key} 다음에 끼울 타이어를 고릅니다."));
         dirty |= c.check(g, p, "pitMsg", "피트 안내 메시지", &mut s.pit_message);
         c.h2(p, 18., "차 내구성");
         if let Some(i) = c.seg(
@@ -805,7 +818,7 @@ impl Menu {
             s.god = i == 1;
             dirty = true;
         }
-        c.note(p, &format!("무적이면 내 차가 부서지거나 느려지지 않습니다. 달리는 중에는 {god_key} 키로 켜고 끕니다."));
+        c.note(p, &format!("무적이면 내 차가 부서지거나 느려지지 않습니다. 달리는 중에는 {god_key} 켜고 끕니다."));
         c.h2(p, 18., "고장 났을 때");
         let sel = Some(usize::from(s.auto_tow));
         if let Some(i) = c.seg(
@@ -892,4 +905,14 @@ fn street_icon(p: &mut Painter, o: Vec2, k: f32) {
         line(3., INK, &[[12., y], [98., y]]);
     }
     line(6., RED, &[[34., 30.], [68., 30.], [77., 39.], [77., 74.]]);
+}
+
+/// The key or pad button of an action, with the words that lead on to a verb.
+fn key_with(ctx: &MenuCtx, a: crate::bindings::Act) -> String {
+    let hint = crate::pad::hint(ctx.bindings, ctx.pad, a);
+    if ctx.pad {
+        format!("{hint} 눌러")
+    } else {
+        format!("{hint} 키로")
+    }
 }

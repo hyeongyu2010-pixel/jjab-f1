@@ -5,13 +5,15 @@
 //! first tick after loading: `down CODE`, `up CODE`, `tap CODE` (keyboard
 //! codes as in the key dialog), `click X Y` (logical pixels), `blur`,
 //! `fsd LEVEL`, `record CAR SECONDS`, `damage AMOUNT`,
-//! `at U V DEGREES` (move the car in the free-roam city) and `log`.
+//! `at U V DEGREES` (move the car in the free-roam city), `pad BUTTON 1|0` (a
+//! button of the first pad, numbered as the engine does) and `log`.
 
 use f1_ui::input::hid;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Key(u16, bool),
+    Pad(u8, bool),
     /// The pointer goes down (and comes up on the next tick).
     Click(f32, f32),
     Release,
@@ -54,6 +56,7 @@ pub fn parse(text: &str) -> Result<Vec<(u32, Command)>, String> {
                 steps.push((tick, Command::Click(at.0, at.1)));
                 steps.push((tick + 1, Command::Release));
             }
+            "pad" => steps.push((tick, Command::Pad(number(2)? as u8, number(3)? != 0.))),
             "blur" => steps.push((tick, Command::Blur)),
             "fsd" => steps.push((tick, Command::Fsd(number(2)? as usize))),
             "record" => {

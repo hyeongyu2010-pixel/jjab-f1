@@ -72,10 +72,12 @@ impl Hud {
         b: &Bindings,
     ) -> Outcome {
         let mut out = Outcome::default();
-        let key = |a: Act| crate::input::key_name(b.key(a, 0));
         if huds.is_empty() {
             return out;
         }
+        let pad = huds[0].hints.pad;
+        let key = |a: Act| crate::pad::hint(b, pad, a);
+        let with = if pad { "눌러" } else { "키로" };
         for ev in events {
             let n = Self::screen(w, ev).min(huds.len() - 1);
             let mine = |a: Act| {
@@ -227,7 +229,7 @@ impl Hud {
                         "차가 완전히 고장 났어요\n멈추면 견인차가 자동으로 옵니다".into()
                     } else {
                         format!(
-                            "차가 완전히 고장 났어요\n{} 키로 견인차를 부르세요",
+                            "차가 완전히 고장 났어요\n{} {with} 견인차를 부르세요",
                             mine(Act::tow)
                         )
                     };
@@ -314,7 +316,7 @@ impl Hud {
                     };
                     huds[0].message(
                         &format!(
-                            "{who} 님이 차를 빼앗아 갔어요!\n쫓아가서 되찾거나 {} 키로 빈 차를 부르세요",
+                            "{who} 님이 차를 빼앗아 갔어요!\n쫓아가서 되찾거나 {} {with} 빈 차를 부르세요",
                             key(Act::again)
                         ),
                         5.,
@@ -356,7 +358,10 @@ impl Hud {
                     Act::tyre
                 };
                 if let Some(t) = huds[n].pit_advice(wear, c.damage) {
-                    huds[n].message(&format!("{t}\n{} 키로 끼울 타이어를 고르세요", key(k)), 4.);
+                    huds[n].message(
+                        &format!("{t}\n{} {with} 끼울 타이어를 고르세요", key(k)),
+                        4.,
+                    );
                 }
             }
         }

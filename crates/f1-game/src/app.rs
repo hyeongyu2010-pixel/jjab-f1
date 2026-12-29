@@ -15,6 +15,7 @@ use crate::auto::Auto;
 use crate::camera::{MenuRig, Orbit, Rig};
 use crate::effects::Effects;
 use crate::gpu::{FrameInfo, Hook};
+use crate::rumble::Rumble;
 use crate::setup::{self, Built, Circuit, Progress};
 use crate::sound::Sound;
 use crate::store::Store;
@@ -114,6 +115,7 @@ pub struct App {
     menu_rig: MenuRig,
     menu_orbit: Orbit,
     sound: Sound,
+    rumble: Rumble,
     pub(crate) auto: Option<Auto>,
     pub timings: Timings,
     /// Simulation steps due since the last frame.
@@ -225,6 +227,7 @@ impl App {
             menu_rig: MenuRig::default(),
             menu_orbit: Orbit::default(),
             sound,
+            rumble: Rumble::default(),
             auto,
             timings: Timings::default(),
             steps: 0,
@@ -540,6 +543,7 @@ impl App {
                 }
             }
             MenuAction::SoundChanged => self.sound.settings(&self.ui.settings),
+            MenuAction::RumbleTest => self.rumble.test(),
             MenuAction::PaintTry(paint) => {
                 if let State::Race(race) = &mut self.state {
                     let w = &mut race.world;
@@ -790,6 +794,12 @@ impl App {
         let simulation = Instant::now();
         self.simulate(&output, dt);
         let simulated = simulation.elapsed();
+        let paused = self.ui.paused();
+        let driving = match &self.state {
+            State::Race(race) if !paused => Some(&race.world),
+            _ => None,
+        };
+        self.rumble.update(&self.ui, driving, dt);
 
         match &self.state {
             State::Race(_) => self.draw_race(&output, dt, drag),
@@ -862,6 +872,7 @@ impl App {
             }
         }
         self.sound.events(w, &events, best_drift, self.ear);
+        self.rumble.events(&events);
         race.damage = (race.damage - dt * 0.5).max(0.);
     }
 

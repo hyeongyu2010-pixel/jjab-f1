@@ -84,10 +84,19 @@ impl Results {
     }
 }
 
+/// "조작 방식" in the order shown.
+const MODES: [&str; 3] = ["auto", "key", "pad"];
+const MODE_NAMES: [&str; 3] = ["자동", "키보드", "패드"];
+
+pub(crate) fn mode_name(mode: &str) -> &'static str {
+    MODE_NAMES[MODES.iter().position(|&m| m == mode).unwrap_or(0)]
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Dialog {
     Graphics,
     Keys,
+    PadTest,
     Pause {
         online: bool,
         host: bool,
@@ -368,6 +377,7 @@ impl Menu {
         let primary = match d {
             Dialog::Graphics => self.graphics(g, p, ctx, &mut c),
             Dialog::Keys => self.keys(g, p, ctx, &mut c),
+            Dialog::PadTest => self.pad_test(g, p, ctx, &mut c),
             Dialog::Pause { online, host } => self.pause(g, p, ctx, &mut c, online, host),
             Dialog::Results(r) => self.results(g, p, ctx, &mut c, &r),
             Dialog::Cheat => self.cheat(g, p, ctx, &mut c),
@@ -617,6 +627,12 @@ impl Menu {
 
     fn keys(&mut self, g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx, c: &mut Col) -> Id {
         let first = self.heading(g, p, ctx, c, "키 설정", true);
+        Self::mode_seg(g, p, ctx, c, "km");
+        let r = c.take(52.);
+        if g.button(p, id("kTest"), r, "게임패드 테스트", Kind::Soft) {
+            self.open(Dialog::PadTest);
+        }
+        c.y += 8.;
         c.note(p, "바꿀 칸을 누른 뒤 원하는 키나 게임패드 버튼을 누르세요. Delete는 비우기이고, 게임패드 칸은 같은 버튼을 다시 눌러도 비워집니다. 빨간 테두리는 겹치는 키입니다.");
         let cw = ((c.w * 0.62 - 12.) / 3.).min(126.);
         let mut n = 0;
@@ -755,6 +771,14 @@ impl Menu {
         );
         range!("p_tl", "트리거 시작 지점", 0., 0.45, pad.trigger_low, pc);
         range!("p_th", "트리거 끝 지점", 0.55, 1., pad.trigger_high, pc);
+        let off = |v: f64| {
+            if v <= 0. {
+                "끔".to_string()
+            } else {
+                percent(v)
+            }
+        };
+        range!("p_rum", "진동 세기", 0., 1., pad.rumble, off);
         dirty |= c.check(g, p, "p_is", "스틱 조향 반전", &mut pad.invert_steer);
         dirty |= c.check(g, p, "p_ix", "시점 좌우 반전", &mut pad.invert_look_x);
         dirty |= c.check(g, p, "p_iy", "시점 상하 반전", &mut pad.invert_look_y);
@@ -766,7 +790,7 @@ impl Menu {
             &mut pad.swap_triggers,
         );
         c.y += 12.;
-        let w = p.measure(style(16., 600, INK), "기본값으로") + 32.;
+        let w = p.measure(style(16., 600, INK), "패드 기본값으로") + 32.;
         let r = c.take(44.);
         if g.button(
             p,
@@ -783,7 +807,99 @@ impl Menu {
             };
             dirty = true;
         }
+        c.y += 8.;
+        let r = c.take(44.);
+        let r = rect(r.x, r.y, w, 44.);
+        if g.button(p, id("kPadReset"), r, "패드 기본값으로", Kind::Soft) {
+            ctx.bindings.reset_pad();
+            let player = pad.player;
+            *pad = Pad {
+                player,
+                ..Settings::default().pad
+            };
+            dirty = true;
+        }
         ctx.dirty |= dirty;
+        first
+    }
+
+    fn mode_seg(g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx, c: &mut Col, key: &str) {
+        c.h2(p, 18., "조작 방식");
+        let sel = MODES
+            .iter()
+            .position(|&m| m == ctx.settings.input_mode)
+            .unwrap_or(0);
+        if let Some(i) = c.seg(g, p, key, &MODE_NAMES, Some(sel), false) {
+            ctx.settings.input_mode = MODES[i].into();
+            ctx.dirty = true;
+        }
+        c.note(p, "자동은 마지막에 쓴 장치를 따라 안내를 바꿉니다. 패드는 안내를 항상 게임패드 버튼으로 보여 주고, 키보드는 게임 중 게임패드를 무시합니다.");
+    }
+
+    fn pad_test(&mut self, g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx, c: &mut Col) -> Id {
+        let first = self.heading(g, p, ctx, c, "게임패드 테스트", true);
+        if ctx.live.is_empty() {
+            c.note(p, "게임패드를 찾지 못했어요. 패드의 전원을 켜고(Xbox 버튼), USB나 블루투스로 연결됐는지 확인하세요. 블루투스라면 설정에서 장치를 지우고 다시 페어링하면 해결될 때가 있습니다. 연결되면 여기에 바로 나타납니다.");
+            return first;
+        }
+        let count = ctx.live.len();
+        c.note(
+            p,
+            &format!("게임패드 {count}대가 연결돼 있습니다. 스틱과 버튼을 움직여 보세요. B는 닫기입니다."),
+        );
+        for (n, pad) in ctx.live.iter().enumerate() {
+            c.h2(p, 16., &format!("게임패드 {}", n + 1));
+            let r = c.take(118.);
+            let axis = |a: usize| pad.axes[a].clamp(-1., 1.);
+            for (k, (x, y)) in [(axis(0), axis(1)), (axis(2), axis(3))]
+                .into_iter()
+                .enumerate()
+            {
+                let at = Vec2::new(r.x + 60. + k as f32 * 130., r.y + 52.);
+                p.circle(at.x, at.y, 48., LINE);
+                p.circle(at.x, at.y, 46., SOFT);
+                p.circle(at.x + x * 40., at.y - y * 40., 8., RED);
+                let text = format!("{x:+.2}  {y:+.2}");
+                p.text(
+                    style(13., 500, MUTE),
+                    at.x,
+                    at.y + 50.,
+                    Align::Center,
+                    &text,
+                );
+            }
+            for (k, (label, a)) in [("LT", 4), ("RT", 5)].into_iter().enumerate() {
+                let v = axis(a).max(0.);
+                let y = r.y + 30. + k as f32 * 36.;
+                let bar = rect(r.x + 290., y, (r.w - 350.).max(60.), 16.);
+                p.text(style(14., 700, INK), r.x + 264., y - 1., Align::Left, label);
+                p.fill(bar, 4., SOFT);
+                p.fill(rect(bar.x, bar.y, bar.w * v, bar.h), 4., RED);
+                let text = percent(f64::from(v));
+                p.text(
+                    style(13., 500, MUTE),
+                    bar.right() + 8.,
+                    y,
+                    Align::Left,
+                    &text,
+                );
+            }
+            let r = c.take(48.);
+            const SHOWN: [u8; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+            let step = (r.w / SHOWN.len() as f32).min(44.);
+            for (k, b) in SHOWN.into_iter().enumerate() {
+                let cell = rect(r.x + k as f32 * step, r.y + 4., step - 2., 40.);
+                if pad.buttons & (1 << b) != 0 {
+                    p.fill(cell, 6., rgb(0xffd23c));
+                }
+                p.center(style(19., 700, INK), cell, &crate::pad::button(b));
+            }
+        }
+        c.y += 12.;
+        let r = c.take(44.);
+        if g.button(p, id("padShake"), r, "진동 시험", Kind::Soft) {
+            ctx.actions.push(MenuAction::RumbleTest);
+        }
         first
     }
 
@@ -837,6 +953,7 @@ impl Menu {
             self.close_all();
             ctx.lan.start();
         }
+        Self::mode_seg(g, p, ctx, c, "pm");
         let mouse = ctx.settings.steer == "mouse";
         let steer = format!(
             "조향 방식: {}",

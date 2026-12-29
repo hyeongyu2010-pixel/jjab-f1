@@ -11,6 +11,7 @@ pub mod hud;
 pub mod input;
 pub mod lan;
 pub mod menu;
+pub mod pad;
 pub mod paint;
 pub mod records;
 pub mod settings;
@@ -96,6 +97,17 @@ struct Chat {
     editor: Editor,
 }
 
+/// A player's quick menu button.
+#[derive(Clone, Copy, Debug, Default)]
+struct Wheel {
+    /// Seconds the button has been down.
+    held: f32,
+    open: bool,
+    sel: usize,
+    /// Closed with B: nothing happens at the release.
+    off: bool,
+}
+
 pub struct Ui {
     pub settings: Settings,
     pub bindings: Bindings,
@@ -113,6 +125,9 @@ pub struct Ui {
     pub weather_now: Option<&'static str>,
     pub huds: Vec<Hud>,
     pub bigmap: BigMap,
+    wheel: [Wheel; 2],
+    /// The stick steering after its speed dependent smoothing.
+    stick: [f64; 2],
     fonts: font::Fonts,
     map: Option<(String, MapShape)>,
     hud_hidden: bool,
@@ -168,6 +183,8 @@ impl Ui {
             weather_now: None,
             huds: Vec::new(),
             bigmap: BigMap::default(),
+            wheel: Default::default(),
+            stick: [0.; 2],
             fonts: font::Fonts::load(canvas)?,
             map: None,
             hud_hidden: false,
@@ -193,15 +210,23 @@ impl Ui {
         self.chat = None;
         self.hud_hidden = false;
         self.quit_t = 0.;
-        let key = input::key_name(self.bindings.key(Act::enter, 0));
+        let pad = self.pad_style();
+        let key = pad::hint(&self.bindings, pad, Act::enter);
+        let with = if pad { "눌러" } else { "키로" };
         if let Some(h) = self.huds.first_mut() {
+            h.hints.pad = pad;
             if world.options.cheat {
                 h.message("사기차 등장", 3.);
             }
             if world.options.mode == GameMode::Free {
-                h.message(&format!("{key} 키로 차에 타세요"), 4.);
+                h.message(&format!("{key} {with} 차에 타세요"), 4.);
             }
         }
+    }
+
+    /// Hints are to show pad buttons.
+    pub fn pad_style(&self) -> bool {
+        pad::style_of(&self.settings.input_mode, &self.devices)
     }
 
     /// Call when the race has been left.
@@ -337,7 +362,7 @@ impl Ui {
     }
 
     /// Read the controls and the race's own keys.
-    fn race_input(&mut self, world: &World, yaw: [f64; 2], out: &mut Output) {
+    fn race_input(&mut self, world: &World, yaw: [f64; 2], dt: f32, out: &mut Output) {
         let two = world.players.len() > 1;
         let size = self.devices.size;
         for (n, p) in world.players.iter().enumerate().take(2) {
@@ -367,12 +392,20 @@ impl Ui {
             };
             out.controls[n] = controls::read(&self.devices, &self.bindings, &self.settings, n, ctx);
         }
-        let pressed: Vec<(usize, Act)> = out
+        let mut chosen = Vec::new();
+        let players = world.players.len();
+        for (n, f) in out.controls.iter_mut().enumerate().take(players) {
+            chosen.extend(self.quick_menu(n, dt, f).map(|a| (n, a)));
+            self.smooth_stick(world, n, dt, &mut f.input);
+        }
+        self.map_pad(dt, &mut out.controls);
+        let mut pressed: Vec<(usize, Act)> = out
             .controls
             .iter()
             .enumerate()
             .flat_map(|(n, f)| f.pressed.iter().map(move |&a| (n, a)))
             .collect();
+        pressed.append(&mut chosen);
         let online = world.net.is_some();
         for (n, a) in pressed {
             match a {
@@ -396,13 +429,15 @@ impl Ui {
                         return;
                     }
                     self.quit_t = 2.5;
-                    let key = input::key_name(self.bindings.key(Act::quit, 0));
+                    let pad = self.pad_style();
+                    let key = pad::hint(&self.bindings, pad, Act::quit);
+                    let key = if pad { key } else { format!("{key} 키를") };
                     let to = if online {
                         "대기실로"
                     } else {
                         "메인으로"
                     };
-                    self.message(&format!("{key} 키를 한 번 더 누르면 {to} 나갑니다"), 2.5);
+                    self.message(&format!("{key} 한 번 더 누르면 {to} 나갑니다"), 2.5);
                 }
                 Act::guide => {
                     let on = !self.settings.assist.line;
@@ -438,6 +473,132 @@ impl Ui {
         }
     }
 
+    /// Tap and hold of the quick menu's button; returns the action chosen.
+    fn quick_menu(&mut self, n: usize, dt: f32, f: &mut controls::Frame) -> Option<Act> {
+        let device = controls::player_pad(&self.devices, &self.settings, n)?;
+        let pad = *self.devices.pads.get(&device)?;
+        let source = self.bindings.pad(Act::wheel)?;
+        let w = &mut self.wheel[n];
+        if controls::source_value(&pad, source, &self.settings.pad) <= 0.5 {
+            let was = std::mem::take(w);
+            w.sel = was.sel;
+            let tap = !was.open && !was.off && was.held > 0.;
+            return match () {
+                _ if was.open => Some(pad::WHEEL[was.sel]),
+                _ if tap && self.bindings.pad(Act::cam) == Some(source) => Some(Act::cam),
+                _ => None,
+            };
+        }
+        w.held += dt;
+        w.open = !w.off && w.held > 0.3;
+        if !w.open {
+            return None;
+        }
+        let count = pad::WHEEL.len();
+        let (x, y) = (
+            pad.axes[input::AXIS_RX as usize],
+            pad.axes[input::AXIS_RY as usize],
+        );
+        if x.hypot(y) > 0.5 {
+            let turn = x.atan2(y) / std::f32::consts::TAU;
+            w.sel = (turn * count as f32).round().rem_euclid(count as f32) as usize;
+        }
+        for p in &self.devices.presses {
+            match *p {
+                Press::Pad(d, input::PAD_LEFT) if d == device => {
+                    w.sel = (w.sel + count - 1) % count
+                }
+                Press::Pad(d, input::PAD_RIGHT) if d == device => w.sel = (w.sel + 1) % count,
+                Press::Pad(d, input::PAD_B) if d == device => {
+                    w.off = true;
+                    w.open = false;
+                }
+                _ => {}
+            }
+        }
+        // while it is open these buttons belong to the menu
+        f.pressed.clear();
+        f.look = [0.; 2];
+        f.input.drift = false;
+        f.input.boost = false;
+        None
+    }
+
+    /// A stick turns the wheel more gently the faster the car goes. Keys and
+    /// the mouse are left as they are.
+    fn smooth_stick(
+        &mut self,
+        world: &World,
+        n: usize,
+        dt: f32,
+        i: &mut f1_core::world::DriveInput,
+    ) {
+        let mouse = n == 0 && self.settings.steer == "mouse";
+        if !i.analog || mouse {
+            self.stick[n] = i.steer;
+            return;
+        }
+        let speed = world.players[n]
+            .car
+            .and_then(|id| world.car(id))
+            .map_or(0., |c| c.speed.abs());
+        let now = self.stick[n];
+        let rate = if i.steer.abs() < now.abs() || i.steer * now < 0. {
+            12.
+        } else {
+            9. - 5. * ((speed - 12.) / 60.).clamp(0., 1.)
+        };
+        let by = rate * f64::from(dt);
+        self.stick[n] = now + (i.steer - now).clamp(-by, by);
+        i.steer = self.stick[n];
+    }
+
+    /// The pad's cursor on the big map; the car is not steered meanwhile.
+    fn map_pad(&mut self, dt: f32, controls: &mut [controls::Frame]) {
+        self.bigmap.pad = None;
+        if !self.bigmap.on || !self.pad_style() {
+            return;
+        }
+        let device = controls::player_pad(&self.devices, &self.settings, 0);
+        let Some(pad) = device.and_then(|d| self.devices.pads.get(&d)) else {
+            return;
+        };
+        let axis = |a: u8| {
+            controls::deadzone(
+                f64::from(pad.axes[a as usize]),
+                self.settings.pad.deadzone.max(0.15),
+            ) as f32
+        };
+        let pressed = |b: u8| {
+            self.devices
+                .presses
+                .iter()
+                .any(|p| matches!(*p, Press::Pad(d, x) if Some(d) == device && x == b))
+        };
+        self.bigmap.pad = Some(hud::MapPad {
+            stick: Vec2::new(axis(input::AXIS_LX), -axis(input::AXIS_LY)),
+            pick: pressed(input::PAD_A),
+            close: pressed(input::PAD_B),
+            town: match () {
+                _ if pressed(input::PAD_LB) => Some(false),
+                _ if pressed(input::PAD_RB) => Some(true),
+                _ => None,
+            },
+            dt,
+        });
+        for f in controls {
+            f.pressed
+                .retain(|a| matches!(a, Act::pause | Act::map | Act::quit));
+            f.look = [0.; 2];
+            let i = &mut f.input;
+            if i.analog {
+                i.steer = 0.;
+            }
+            (i.x, i.z, i.jump, i.boost, i.drift, i.up, i.dn) =
+                (0., 0., false, false, false, false, false);
+        }
+    }
+
     /// The message after the game cycled the pit tyre choice.
     pub fn tyre_message(&mut self, player: usize, choice: f1_core::world::PitChoice) {
         if let Some(h) = self.huds.get_mut(player) {
@@ -458,6 +619,8 @@ impl Ui {
         self.quit_t = (self.quit_t - dt).max(0.);
         let mut out = Output::default();
         let pads: Vec<u32> = self.devices.pads.keys().copied().collect();
+        let live: Vec<input::Pad> = self.devices.pads.values().copied().collect();
+        let pad_style = self.pad_style();
         let racing = matches!(screen, Screen::Race { .. });
         let dialog = self.menu.dialog_open();
         macro_rules! ctx {
@@ -473,6 +636,8 @@ impl Ui {
                     screen: info.screen,
                     max_texture: info.max_texture,
                     pads: &pads,
+                    live: &live,
+                    pad: pad_style,
                     weather_ready: self.weather_ready,
                     actions: Vec::new(),
                     dirty: false,
@@ -506,7 +671,7 @@ impl Ui {
                 self.chat_keys(world, &mut out);
                 self.devices.presses.clear();
             } else if !dialog {
-                self.race_input(world, *yaw, &mut out);
+                self.race_input(world, *yaw, dt, &mut out);
                 // The focus must not move while driving.
                 self.devices.presses.clear();
             }
@@ -563,6 +728,7 @@ impl Ui {
                 let mut finished = false;
                 for (n, (hud, view)) in self.huds.iter_mut().zip(&views).enumerate() {
                     let step = if dialog { 0. } else { dt };
+                    hud.hints.pad = pad_style;
                     finished |= hud.tick(step);
                     let mut state = HudState::from_world(
                         world,
@@ -603,6 +769,24 @@ impl Ui {
                 }
                 if two {
                     View::divider(&mut p, size, lr);
+                }
+                for (w, view) in self.wheel.iter().zip(&views) {
+                    if !w.open || dialog {
+                        continue;
+                    }
+                    let again = if world.track.roam {
+                        "구매·도색·차고"
+                    } else {
+                        "새 차"
+                    };
+                    let labels = ["지도", again, "타이어", "바닥 가이드", "무적", "화면 정보"];
+                    let close = ctx
+                        .bindings
+                        .pad(Act::wheel)
+                        .map_or_else(String::new, pad::glyph);
+                    let a = view.area;
+                    let at = Vec2::new(a.x + a.w / 2., a.y + a.h / 2.);
+                    pad::draw_wheel(&mut p, at, &labels, w.sel, &close);
                 }
                 Hud::names(&mut p, names);
                 Hud::feed(&mut p, View::full(size), feed);

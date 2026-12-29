@@ -42,6 +42,13 @@ impl App {
                     self.ui.devices.pointer.down = false;
                     self.ui.devices.pointer.released = true;
                 }
+                Command::Pad(button, down) => {
+                    self.ui.devices.physical(PhysicalInput::Value {
+                        device: DeviceId(2),
+                        control: Control::GamepadButton(button),
+                        value: i16::from(down),
+                    });
+                }
                 Command::Blur => self.focus_lost(),
                 Command::Record(car, seconds) => {
                     let settings = &self.ui.settings;

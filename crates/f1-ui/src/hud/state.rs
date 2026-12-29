@@ -159,6 +159,8 @@ pub struct Hints {
     pub fly: f32,
     pub drift: f32,
     pub auto: f32,
+    /// Hints show pad buttons.
+    pub pad: bool,
 }
 
 /// The text of a tyre change choice (`PITT`).
@@ -517,9 +519,10 @@ impl HudState {
     ) {
         let player = &w.players[n];
         let two = w.players.len() > 1;
+        let pad = hints.pad;
         let key = |a: Act| {
             let a = if n == 1 { a.second().unwrap_or(a) } else { a };
-            crate::input::key_name(b.key(a, 0))
+            crate::pad::hint(b, pad, a)
         };
         let mut list: Vec<Prompt> = Vec::new();
         if let Some(l) = w.lift.filter(|l| l.who == n) {
@@ -761,7 +764,7 @@ impl HudState {
             list.insert(
                 at,
                 Prompt {
-                    key: crate::input::key_name(b.key(Act::again, 0)),
+                    key: crate::pad::hint(b, hints.pad, Act::again),
                     text: text.into(),
                     kind: PromptKind::Again,
                 },

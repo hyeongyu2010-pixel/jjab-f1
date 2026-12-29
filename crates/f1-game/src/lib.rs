@@ -14,6 +14,7 @@ mod effects;
 #[cfg(any(windows, target_os = "macos"))]
 mod gpu;
 #[cfg(any(windows, target_os = "macos"))]
+mod rumble;
 pub mod run;
 mod script;
 #[cfg(any(windows, target_os = "macos"))]

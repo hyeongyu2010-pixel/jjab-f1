@@ -6,6 +6,9 @@ use f1_core::world::{DriveInput, PlayerMode};
 
 /// The device a player's pad setting selects.
 pub fn player_pad(d: &Devices, s: &Settings, player: usize) -> Option<u32> {
+    if s.input_mode == "key" {
+        return None;
+    }
     match s.pad.player[player] {
         -2 => None,
         -1 => {
@@ -113,7 +116,10 @@ impl Player<'_> {
                 (0..2).any(|i| self.b.key(a, i) == c) && self.mine(a, &c)
             }
             Press::Pad(dev, n) => {
-                Some(dev) == self.pad && self.b.pad(a) == Some(PadSource::Button(n))
+                let source = Some(PadSource::Button(n));
+                // the camera on the quick menu's button waits for its release
+                let held = matches!(a, Act::cam | Act::cam2) && self.b.pad(Act::wheel) == source;
+                Some(dev) == self.pad && self.b.pad(a) == source && !held
             }
             Press::Axis(dev, n, s) => {
                 Some(dev) == self.pad && self.b.pad(a) == Some(PadSource::Axis(n, s))
