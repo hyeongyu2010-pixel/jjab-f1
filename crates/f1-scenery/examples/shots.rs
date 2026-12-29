@@ -298,6 +298,7 @@ fn main() -> Result<()> {
             fog: meta.look.fog.map(|v| v as f32),
             grass: meta.look.grass.map(|v| v as f32),
             cumulus: false,
+            night: 0.,
         };
         let mut loader = SceneryLoader::new(&scene, &quality);
         let mut slowest = (0f64, 0.);

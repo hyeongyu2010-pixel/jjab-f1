@@ -65,7 +65,8 @@ pub(crate) fn spans(t: &Track, sg: f64, step: usize) -> Vec<(usize, usize)> {
             let to = (from + 1..end)
                 .find(|&i| t.open_at(sg > 0.0, i))
                 .unwrap_or(end);
-            if to - from > 2 {
+            // A short last run of a lap stays; only scraps beside a gate go.
+            if to - from > 2 || (from == a && to == end) {
                 out.push((from, to - from));
             }
             from = to;

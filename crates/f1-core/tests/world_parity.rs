@@ -104,6 +104,8 @@ fn options(o: &Value) -> WorldOptions {
                 livery: None,
             }
         }),
+        // the city and its money are ours; the original has neither
+        ..Default::default()
     }
 }
 
@@ -323,7 +325,12 @@ struct Run {
     world: World,
 }
 
-fn run(j: &Value) -> Run {
+/// The original leaves a towed car's wheels at the track position of the
+/// breakdown, so it drops from the air at the pit; we set it down. These
+/// scenarios are compared only up to that drop (`tests/repair.rs` covers it).
+const TOW_DROP: [(&str, u64); 1] = [("tow_manual_skip_suzuka.json", 1780)];
+
+fn run(j: &Value, until: Option<u64>) -> Run {
     let id = j["track"].as_str().unwrap();
     let raws = all_raw();
     let raw = raws.iter().find(|r| r.id == id).unwrap();
@@ -364,7 +371,7 @@ fn run(j: &Value) -> Run {
     let mut out = Vec::new();
     let mut drift = None;
     let mut world_diff = None;
-    for f in 0..frames {
+    for f in 0..until.unwrap_or(frames) {
         for a in list(&j["actions"]) {
             if num(&a["frame"]) as u64 == f {
                 act(&mut w, a);
@@ -448,8 +455,10 @@ fn cases() -> Vec<String> {
 /// 견인 단계), 난수 소비, 순위, 랩 기록(0.5% 안)이 원본과 같아야 한다.
 fn check(file: &str) -> Option<String> {
     let j = fixture(&format!("world/{file}"));
-    let r = run(&j);
-    let g = golden_events(&j);
+    let until = TOW_DROP.iter().find(|d| d.0 == file).map(|d| d.1);
+    let r = run(&j, until);
+    let mut g = golden_events(&j);
+    g.retain(|e| until.is_none_or(|u| e.0 < u));
     let mut bad = String::new();
     let m = matching(&r.events, &g, 3);
     if m < g.len() || m < r.events.len() {
@@ -462,6 +471,9 @@ fn check(file: &str) -> Option<String> {
     }
     if let Some(d) = &r.world_diff {
         let _ = writeln!(bad, "  world {d}");
+    }
+    if until.is_some() {
+        return (!bad.is_empty()).then(|| format!("{file}\n{bad}"));
     }
     if r.world.rng.calls != num(&j["rng"]) as u64 {
         let _ = writeln!(bad, "  rng {} != {}", r.world.rng.calls, j["rng"]);

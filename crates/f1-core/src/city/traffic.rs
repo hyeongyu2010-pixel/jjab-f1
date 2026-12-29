@@ -315,8 +315,12 @@ impl Drive {
         }
         !l.cross.iter().any(|&(k, clear)| {
             others().any(|o| match o.link {
-                Some(at) => at == k && o.s - o.hl < clear,
-                None => o.go && o.next == k,
+                // 나 때문에 길 가운데 선 차는 내가 비켜야 움직인다
+                Some(at) => {
+                    at == k && o.s - o.hl < clear && !(o.blocker == Some(i) && o.wait > 4.0)
+                }
+                // 막혀 서 있는 차는 길을 맡아 두지 못한다
+                None => o.go && o.next == k && o.wait < 4.0,
             })
         })
     }
