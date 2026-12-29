@@ -4,9 +4,11 @@ mod events;
 pub mod state;
 
 use crate::paint::*;
+use f1_core::city::plan::{PROMENADE, SHORE};
+use f1_core::city::{city, warp, Zone};
 use f1_core::track::Track;
 use f1_core::tyre::TempState;
-use f1_render::{LineCap, LineJoin, PathBuilder, Vec2};
+use f1_render::{Color, LineCap, LineJoin, PathBuilder, Vec2};
 
 pub use bigmap::BigMap;
 pub use events::Outcome;
@@ -24,6 +26,8 @@ pub struct MapShape {
     pub(crate) road: f32,
     /// Streets of the open city, in world units with their half widths.
     pub(crate) streets: Vec<(Vec<Vec2>, f32, bool)>,
+    /// Land under the streets: sea first, then beach, parks and districts.
+    pub(crate) land: Vec<(Vec<Vec2>, Color)>,
 }
 
 impl MapShape {
@@ -32,6 +36,7 @@ impl MapShape {
         let (mut lo, mut hi) = (Vec2::splat(1e9), Vec2::splat(-1e9));
         let world = |p: &[f64; 2]| Vec2::new(p[0] as f32, p[1] as f32);
         let mut streets = Vec::new();
+        let mut land = Vec::new();
         if t.roam {
             for s in &f1_core::city::roads::roads().streets {
                 let pts: Vec<Vec2> = s.pts.iter().map(world).collect();
@@ -43,6 +48,7 @@ impl MapShape {
             }
             // Elevated roads cross over the streets.
             streets.sort_by_key(|s| s.2);
+            land = city_land();
         }
         for i in 0..t.n {
             let p = Vec2::new(t.px[i], t.pz[i]);
@@ -62,6 +68,7 @@ impl MapShape {
             start: (Vec2::new(t.px[0], t.pz[0]), Vec2::new(t.tx[0], t.tz[0])),
             road: (t.wl[0] * 2. * k).max(9.),
             streets,
+            land,
         }
     }
 
@@ -73,6 +80,40 @@ impl MapShape {
     pub fn mini(t: &Track) -> MapShape {
         MapShape::new(t, Vec2::splat(330.), Vec2::splat(180.), 3)
     }
+}
+
+/// The coloured areas of the city map, in world units.
+fn city_land() -> Vec<(Vec<Vec2>, Color)> {
+    let area = |u0: f64, v0: f64, u1: f64, v1: f64| {
+        let q = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+        let mut out = Vec::new();
+        for (i, a) in q.iter().enumerate() {
+            let b = q[(i + 1) % 4];
+            let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / 60.).ceil().max(1.);
+            for k in 0..n as usize {
+                let f = k as f64 / n;
+                let p = warp(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f);
+                out.push(Vec2::new(p[0] as f32, p[1] as f32));
+            }
+        }
+        out
+    };
+    let mut out = vec![
+        (area(-4000., PROMENADE, 4000., SHORE), rgb(0xb7a883)),
+        (area(-4000., SHORE, 4000., 4000.), rgb(0x2f5f78)),
+    ];
+    for b in &city().blocks {
+        let c = match b.zone {
+            Zone::Park => rgb(0x4c7a45),
+            Zone::Tower | Zone::Plaza | Zone::Dome => rgb(0x5c646c),
+            Zone::Shops => rgb(0x545b61),
+            Zone::Harbour => rgb(0x5a554d),
+            Zone::Waterfront => rgb(0x66705f),
+            Zone::Flats | Zone::Houses => rgb(0x4a5250),
+        };
+        out.push((area(b.u0, b.v0, b.u1, b.v1), c));
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -559,6 +600,13 @@ fn radar(p: &mut Painter, m: &MapShape, state: &HudState, at: [f64; 2], r: Rect)
         let reach = Vec2::splat(SPAN * 0.5 + 20.);
         (lo - reach).cmple(center).all() && (hi + reach).cmpge(center).all()
     };
+    for (pts, c) in &m.land {
+        if near(pts) {
+            let area: Vec<Vec2> = pts.iter().map(|&v| to(v)).collect();
+            let [cr, cg, cb, _] = c.0;
+            p.polygon(&area, Color([cr, cg, cb, 0.75]));
+        }
+    }
     for (pts, half, strip) in &m.streets {
         if near(pts) {
             let line: Vec<Vec2> = pts.iter().map(|&v| to(v)).collect();
@@ -566,7 +614,7 @@ fn radar(p: &mut Painter, m: &MapShape, state: &HudState, at: [f64; 2], r: Rect)
             if *strip {
                 p.line(&line, w + 2., rgb(0x171d21), false);
             }
-            let c = if *strip { rgb(0xc8a45c) } else { rgb(0x7d878e) };
+            let c = if *strip { rgb(0xc8a45c) } else { rgb(0xa3adb4) };
             p.line(&line, w, c, false);
         }
     }

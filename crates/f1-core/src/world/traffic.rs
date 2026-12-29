@@ -19,16 +19,20 @@ const NEAR: f64 = 120.0;
 /// 해안로 남쪽 보도에 차를 세우는 줄 (`v`).
 const KERBSIDE: f64 = 376.6;
 
-const KINDS: [VehicleId; 10] = [
+const KINDS: [VehicleId; 14] = [
+    VehicleId::Sedan,
     VehicleId::Suv,
-    VehicleId::Gt,
-    VehicleId::Suv,
+    VehicleId::Sedan,
     VehicleId::Alpen,
     VehicleId::Volt,
-    VehicleId::Suv,
-    VehicleId::Hook,
-    VehicleId::Gt,
+    VehicleId::Sedan,
     VehicleId::Silver,
+    VehicleId::Suv,
+    VehicleId::Sedan,
+    VehicleId::Hook,
+    VehicleId::Volt,
+    VehicleId::Sedan,
+    VehicleId::Stella,
     VehicleId::Suv,
 ];
 

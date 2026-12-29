@@ -36,7 +36,7 @@ fn traffic(w: &World) -> Vec<usize> {
 fn traffic_drives_by_itself_and_repeats() {
     let sum = |seed| {
         let mut w = world(seed);
-        assert_eq!(w.players[0].mode, PlayerMode::Foot);
+        assert_eq!(w.players[0].mode, PlayerMode::Drive);
         assert!(traffic(&w).len() >= 36, "{}", traffic(&w).len());
         let city = w.track.city.clone().expect("city");
         let mut moved = 0.0;
@@ -62,6 +62,7 @@ fn traffic_drives_by_itself_and_repeats() {
 fn a_passing_car_can_be_taken_and_crashed() {
     let mut w = world(5);
     run(&mut w, 2.0, |_| {});
+    assert!(w.exit(true));
     let i = traffic(&w)[0];
     let id = w.cars[i].id;
     // 차 앞 12 m에 선다
@@ -115,6 +116,7 @@ fn a_passing_car_can_be_taken_and_crashed() {
 fn a_shunted_car_is_let_go_and_comes_back() {
     let mut w = world(9);
     run(&mut w, 1.0, |_| {});
+    assert!(w.exit(true));
     // 멀리 있는 차는 받히면 바로 다른 곳에 다시 나타난다
     let me = w.players[0].ped.as_ref().expect("on foot").ped.p;
     let away = |c: &f1_core::physics::Car| (c.p[0] - me[0]).hypot(c.p[2] - me[2]);
