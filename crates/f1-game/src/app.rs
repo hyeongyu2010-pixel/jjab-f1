@@ -348,9 +348,11 @@ impl App {
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.ui.begin_race(&world);
         self.ui.weather_now = world.weather().map(|w| w.kind.key());
-        self.renderer.borrow_mut().look.cumulus = world
-            .weather()
-            .is_some_and(|w| w.kind != WeatherKind::Clear);
+        // Clouds brighten the shade between the towers.
+        self.renderer.borrow_mut().look.cumulus = world.track.city.is_some()
+            || world
+                .weather()
+                .is_some_and(|w| w.kind != WeatherKind::Clear);
         {
             let mut r = self.renderer.borrow_mut();
             let dirt = world.track.dirt > 0.;

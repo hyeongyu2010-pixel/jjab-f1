@@ -73,22 +73,22 @@ fn road_cars_finish() {
     race(VehicleId::Gt, Klass::Super, 11);
 }
 
-/// How many cars drop out of the first two laps, against a few other circuits.
+/// Bumps, damage and gaps of a full grid over the first lap, against Monza.
 #[test]
 #[ignore = "prints a table"]
-fn retirements() {
+fn first_lap() {
     let raws = f1_core::track_data::game_raw();
-    for id in ["haeon", "monza", "montreal", "suzuka"] {
+    for id in ["haeon", "monza", "montreal"] {
         let raw = raws.iter().find(|r| r.id == id).unwrap();
         let track = std::sync::Arc::new(f1_core::track::Track::new(
             raw,
             f1_core::circuits::circuit(id).unwrap(),
         ));
         let terrain = std::sync::Arc::new(f1_core::terrain::Terrain::new(&track));
-        for seed in [1, 2] {
+        for seed in [1, 2, 3] {
             let options = WorldOptions {
                 n_ai: 19,
-                laps: 5,
+                laps: 3,
                 grid: 20,
                 ..Default::default()
             };
@@ -99,17 +99,40 @@ fn retirements() {
                 PhysicsContext::default(),
                 Rng::new(seed),
             );
-            let mut out = Vec::new();
-            for _ in 0..60 * 170 {
+            let mut was = vec![false; w.cars.len()];
+            let mut still = vec![0.0_f64; w.cars.len()];
+            let (mut bumps, mut stopped) = (Vec::new(), 0.0_f64);
+            for _ in 0..60 * 100 {
                 w.update(1.0 / 60.0);
                 w.take_events();
-                for (c, e) in w.cars.iter().zip(&w.entries) {
-                    if e.ret != 0.0 && !out.iter().any(|&(i, _)| i == c.id) {
-                        out.push((c.id, w.track.s[c.loc.i] as i32));
+                for (k, c) in w.cars.iter().enumerate() {
+                    if w.entries[k].driver.is_none() {
+                        continue;
                     }
+                    let hit = c.hit > 2.0;
+                    if hit && !was[k] {
+                        bumps.push((w.track.s[c.loc.i] / 100.0) as i32 * 100);
+                    }
+                    was[k] = hit;
+                    still[k] = if c.speed < 2.0 && w.race_t > 8.0 {
+                        still[k] + 1.0 / 60.0
+                    } else {
+                        0.0
+                    };
+                    stopped = stopped.max(still[k]);
                 }
             }
-            println!("{id} {seed}: {} out {out:?}", out.len());
+            bumps.sort_unstable();
+            let hurt: Vec<i32> = w
+                .cars
+                .iter()
+                .zip(&w.entries)
+                .filter(|(c, e)| e.driver.is_some() && c.damage > 0.05)
+                .map(|(c, _)| (c.damage * 100.0) as i32)
+                .collect();
+            println!(
+                "{id} {seed}: bumps at {bumps:?}, damage % {hurt:?}, longest stop {stopped:.1} s"
+            );
         }
     }
 }

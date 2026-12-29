@@ -15,7 +15,7 @@ pub const ID: &str = "haeon";
 pub const ROAM: &str = "haeon_city";
 
 const LOOK: Look = Look {
-    sun: [27.0, 232.0],
+    sun: [47.0, 232.0],
     sky: Sky::Clear,
     grass: [0.11, 0.165, 0.06],
     trees: Trees::Broad,
