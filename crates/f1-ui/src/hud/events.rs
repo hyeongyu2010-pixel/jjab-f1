@@ -248,6 +248,23 @@ impl Hud {
                     };
                     huds[0].message(&t, 2.);
                 }
+                EventKind::Theft { kind } => {
+                    let t = format!(
+                        "{} 훔쳤습니다\n유리를 뚫고 달아나세요",
+                        with_object(&crate::menu::car_name(s, *kind))
+                    );
+                    huds[n].message(&t, 3.);
+                }
+                EventKind::Wanted { level } => {
+                    let t = match level {
+                        1 => "경찰이 쫓아옵니다",
+                        2 => "수배 단계가 올랐습니다\n경찰을 따돌리세요",
+                        _ => "수배 최고 단계\n앞길이 막힐 수 있어요",
+                    };
+                    huds[n].message(t, 2.6);
+                }
+                EventKind::Evaded => huds[n].message("경찰을 따돌렸습니다", 2.6),
+                EventKind::Busted => huds[n].message("검거되었습니다", 3.2),
                 EventKind::Robbed { name } => {
                     let who = if name.is_empty() {
                         "다른 선수"
@@ -304,4 +321,11 @@ impl Hud {
         }
         out
     }
+}
+
+/// `name` with the Korean object particle that fits its last letter.
+fn with_object(name: &str) -> String {
+    let last = name.chars().last().map_or(0, u32::from);
+    let closed = (0xac00..=0xd7a3).contains(&last) && (last - 0xac00) % 28 != 0;
+    format!("{name}{}", if closed { "을" } else { "를" })
 }

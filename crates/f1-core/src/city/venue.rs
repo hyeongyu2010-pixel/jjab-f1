@@ -2,7 +2,7 @@
 //!
 //! 건물 좌표 `(x, z)`: 앞면은 `+z`이고 길을 본다. `x`는 격자의 `u` 방향이다.
 
-use super::{heading, land, unwarp, warp, Post, Wall};
+use super::{heading, land, unwarp, warp, Post, Wall, CURB};
 use crate::jsmath::{cos, sin};
 use crate::vehicles::VehicleId;
 
@@ -29,7 +29,7 @@ pub struct Venue {
 }
 
 /// 건물을 그릴 준비가 되기 전에는 세우지 않는다.
-pub(super) const READY: bool = false;
+pub(super) const READY: bool = true;
 
 /// 앞마당의 경사로 길이.
 pub const APRON: f64 = 5.0;
@@ -47,7 +47,7 @@ const PLAN: [(VenueKind, &str, f64, f64, f64, f64, f64); 4] = [
     ),
     (
         VenueKind::Bank,
-        "해온제일은행",
+        "해온물결은행",
         -78.0,
         326.0,
         16.0,
@@ -111,7 +111,7 @@ pub(super) fn venues() -> Vec<Venue> {
                     q.floor = q.floor.max(land(x, z, unwarp(x, z)[1])[0]);
                 }
             }
-            q.floor += 0.06;
+            q.floor += CURB + 0.03;
             q
         })
         .collect()

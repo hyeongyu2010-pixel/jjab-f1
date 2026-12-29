@@ -39,6 +39,17 @@ pub enum Event {
     TruckBeep {
         distance: f64,
     },
+    /// Bell of the showroom.
+    Alarm {
+        distance: f64,
+    },
+    Glass {
+        distance: f64,
+    },
+    Siren {
+        distance: f64,
+        high: bool,
+    },
     Steal,
     Robbed,
     Trade,
@@ -97,6 +108,26 @@ impl Synth {
             Event::TruckBeep { distance } => {
                 if distance < 70.0 {
                     self.beep(1150.0, 0.34, 0.07 * (1.0 - distance / 70.0), Square);
+                }
+            }
+            Event::Alarm { distance } => {
+                if distance < 260.0 {
+                    let k = (1.0 - distance / 260.0).powi(2);
+                    self.beep(1480.0, 0.2, 0.08 * k, Square);
+                    self.beep(1110.0, 0.42, 0.05 * k, Square);
+                }
+            }
+            Event::Glass { distance } => {
+                let k = (1.0 - distance / 200.0).max(0.0);
+                self.burst(5200.0, 0.55, 0.7 * k, Bp);
+                self.burst(2800.0, 0.3, 0.6 * k, Bp);
+                self.burst(420.0, 0.16, 0.6 * k, Lp);
+            }
+            Event::Siren { distance, high } => {
+                if distance < 320.0 {
+                    let k = (1.0 - distance / 320.0).powi(2);
+                    let f = if high { 960.0 } else { 720.0 };
+                    self.beep(f, 0.62, 0.07 * k, Triangle);
                 }
             }
             Event::Steal => self.burst(240.0, 0.22, 0.5, Lp),

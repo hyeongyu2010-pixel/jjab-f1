@@ -8,6 +8,7 @@ mod props;
 mod signs;
 mod sky;
 mod strips;
+mod venues;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -166,6 +167,7 @@ fn town(b: &mut Builder, city: &City, race: Option<(&Track, &Terrain)>) {
     facade::buildings(b, &site);
     signs::signs(b, &site);
     props::props(b, &site);
+    venues::venues(b, &site);
     sky::surroundings(b, &site);
 }
 

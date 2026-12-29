@@ -413,6 +413,7 @@ impl World {
             }
             let now = self.signal_time();
             t.drive.think(&bodies, now, h * 5.0);
+            self.yield_to_police(&mut t);
         }
         let rng = &mut t.rng;
         t.drive.step(h, &mut || rng.next_f64());
@@ -427,6 +428,33 @@ impl World {
         // 멀리 달아난 운전자
         self.npcs.retain(|n| gap(n.ped.p) < 140.0);
         self.traffic = Some(t);
+    }
+
+    /// 뒤에서 사이렌이 다가오면 오른쪽으로 비켜 준다.
+    fn yield_to_police(&self, t: &mut Traffic) {
+        let Some(police) = self.police.as_ref().filter(|p| p.level > 0) else {
+            return;
+        };
+        let units: Vec<[f64; 3]> = police
+            .active()
+            .filter_map(|id| Some(self.car(id)?.p))
+            .collect();
+        for (k, &id) in t.ids.iter().enumerate() {
+            let Some(c) = self.car(id).filter(|_| t.drive.agents[k].on) else {
+                continue;
+            };
+            let f = [-c.r[2], -c.r[8]];
+            let behind = units.iter().any(|p| {
+                let (dx, dz) = (p[0] - c.p[0], p[2] - c.p[2]);
+                hypot(dx, dz) < 45.0 && dx * f[0] + dz * f[1] < 3.0
+            });
+            if behind {
+                let a = &mut t.drive.agents[k];
+                for (o, side) in a.off.iter_mut().zip([-f[1], f[0]]) {
+                    *o += clamp(side * 1.1 - *o, -0.05, 0.05);
+                }
+            }
+        }
     }
 
     /// 받힌 차가 가까운 제 차로로 돌아간다.

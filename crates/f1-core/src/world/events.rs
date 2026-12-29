@@ -1,7 +1,7 @@
 //! `World.ev`: 화면, 소리, 네트워크가 읽는 순서 있는 사건 큐.
 
 use super::PitReason;
-use crate::vehicles::TyreId;
+use crate::vehicles::{TyreId, VehicleId};
 
 /// 사건 하나. `who`는 어느 플레이어 화면의 일인지(0: 1P, 1: 2P)이다.
 ///
@@ -195,6 +195,31 @@ pub enum EventKind {
     PedGone {
         peer: u32,
     },
+    /// 매장의 차를 훔쳤다.
+    Theft {
+        kind: VehicleId,
+    },
+    /// 매장의 경보음.
+    Alarm {
+        p: [f64; 3],
+    },
+    /// 유리가 깨졌다. `a`와 `b`는 마주 보는 모서리.
+    Glass {
+        a: [f64; 3],
+        b: [f64; 3],
+        v: [f64; 3],
+    },
+    Siren {
+        p: [f64; 3],
+    },
+    /// 수배 단계가 올랐다.
+    Wanted {
+        level: u8,
+    },
+    /// 경찰을 따돌렸다.
+    Evaded,
+    /// 검거됐다.
+    Busted,
     /// 온라인: 차가 새로 보인다.
     View {
         car: usize,
@@ -245,6 +270,13 @@ impl EventKind {
             E::Jump => "jump",
             E::Robbed { .. } => "robbed",
             E::PedGone { .. } => "pedgone",
+            E::Theft { .. } => "theft",
+            E::Alarm { .. } => "alarm",
+            E::Glass { .. } => "glass",
+            E::Siren { .. } => "siren",
+            E::Wanted { .. } => "wanted",
+            E::Evaded => "evaded",
+            E::Busted => "busted",
             E::View { .. } => "view",
             E::Unview { .. } => "unview",
         }

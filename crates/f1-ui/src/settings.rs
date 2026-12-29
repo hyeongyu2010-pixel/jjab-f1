@@ -249,6 +249,8 @@ pub struct Settings {
     /// Cars and people of the free-roam city, keys of [`DENSITY`].
     pub traffic: String,
     pub crowd: String,
+    /// Police in the free-roam city.
+    pub police: bool,
 }
 
 /// How busy the city is.
@@ -375,6 +377,7 @@ impl Default for Settings {
             weather: "clear".into(),
             traffic: "many".into(),
             crowd: "many".into(),
+            police: true,
         }
     }
 }

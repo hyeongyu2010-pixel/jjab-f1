@@ -131,6 +131,7 @@ pub fn options(s: &Settings, cheat: bool) -> WorldOptions {
         weather: WeatherKind::from_key(&s.weather).unwrap_or_default(),
         traffic: Density::from_key(&s.traffic),
         crowd: Density::from_key(&s.crowd),
+        police: s.police,
     }
 }
 

@@ -587,6 +587,7 @@ impl World {
         self.players[s].ped = Some(p);
         if entered {
             self.emit(EventKind::Enter { car: r.car });
+            self.took(r.car);
         }
     }
 }

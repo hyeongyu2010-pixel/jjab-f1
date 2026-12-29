@@ -582,6 +582,12 @@ impl Menu {
                 s.crowd = DENSITY[i].0.into();
                 dirty = true;
             }
+            c.h2(p, 18., "경찰");
+            let sel = Some(usize::from(!s.police));
+            if let Some(i) = c.seg(g, p, "police", &["켜기", "끄기"], sel, false) {
+                s.police = i == 0;
+                dirty = true;
+            }
         } else {
             c.note(
                 p,

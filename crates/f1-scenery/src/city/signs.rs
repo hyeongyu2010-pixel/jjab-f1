@@ -198,6 +198,8 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
         let u = 0.5 + i as f64 / 32.0;
         [u, 0.0, u + 1.0 / 32.0, 1.0]
     };
+    // 차례로 골라 한 블록 안에서는 같은 이름이 되풀이되지 않는다
+    let mut names = (0usize.., 0usize..);
     for q in &s.city.buildings {
         if !matches!(q.style, Style::Shop | Style::Podium) {
             continue;
@@ -224,7 +226,7 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
                     if f > 0 && y + 5.0 + f as f64 * 3.5 > q.y + q.h - 2.0 {
                         break;
                     }
-                    let id = (r(3 + f) * 32.0) as usize % 32;
+                    let id = names.0.next().unwrap_or(0) * 13 % 32;
                     let long = (part * 0.86).min(if f == 0 { 8.8 } else { 6.4 });
                     let mid = part * (k as f64 + 0.5);
                     let high = long / 8.0;
@@ -249,7 +251,7 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
             // 벽에서 튀어나온 세로 간판
             let r = |j: usize| hash(seed * 1.7 + (i * 13 + j) as f64 * 2.3);
             if shop && q.h > 13.0 && r(0) < 0.75 {
-                let id = (r(1) * 16.0) as usize % 16;
+                let id = names.1.next().unwrap_or(0) * 5 % 16;
                 let f = if r(2) < 0.5 { 0.5 } else { w - 0.5 };
                 let out = [-dz / w, dx / w];
                 let p = at(f);

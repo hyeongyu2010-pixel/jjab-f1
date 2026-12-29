@@ -387,6 +387,17 @@ impl Rig {
         if let Some(c) = car.filter(|c| c.nitro > 0.) {
             fov += 11. * (c.nitro / 0.4).min(1.);
         }
+        // Indoors the camera stays between the walls.
+        if let Some(city) = &track.city {
+            let [x, y, z] = camera.target.to_array();
+            if let Some(v) = city.venue_at(x, z, y) {
+                let p = camera.position;
+                let q = v.local(p.x, p.z);
+                let (hx, hz) = (v.half[0] - 0.4, v.half[1] - 0.4);
+                let q = v.world(q[0].clamp(-hx, hx), q[1].max(-hz));
+                camera.position = DVec3::new(q[0], p.y.min(v.floor + v.h - 0.3), q[1]);
+            }
+        }
         camera.near = if self.mode == COCKPIT && player.mode == PlayerMode::Drive {
             0.05
         } else {

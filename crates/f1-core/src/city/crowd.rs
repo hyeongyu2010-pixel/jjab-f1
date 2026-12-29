@@ -97,6 +97,9 @@ pub struct Crowd {
 /// 변의 바깥 방향 `(du, dv)`. 0부터 북, 동, 남, 서.
 const OUT: [[f64; 2]; 4] = [[0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]];
 
+/// 사람들을 모으는 거리.
+const CLOSE: f64 = 80.0;
+
 impl Crowd {
     pub fn new(c: &City, roads: Arc<Roads>, count: usize) -> Crowd {
         let mut sum = 0.0;
@@ -170,7 +173,7 @@ impl Crowd {
                 pick.push((i, total));
             }
         }
-        for _ in 0..10 {
+        for _ in 0..40 {
             let at = rnd() * total;
             let Some(&(b, _)) = pick.iter().find(|p| p.1 >= at) else {
                 return false;
@@ -187,6 +190,18 @@ impl Crowd {
             } else {
                 (3, along - 2.0 * lu - lv)
             };
+            // 모퉁이의 횡단보도 둘레가 붐빈다
+            let s = if rnd() < 0.35 {
+                let l = if side % 2 == 0 { lu } else { lv };
+                let k = rnd() * l.min(16.0);
+                if rnd() < 0.5 {
+                    k
+                } else {
+                    l - k
+                }
+            } else {
+                s
+            };
             // 넓은 보도일수록 흩어져 걷는다
             let inset = 1.5 + rnd() * (block.walk - 2.6).clamp(0.4, 9.0);
             let [u, v] = match side {
@@ -198,6 +213,11 @@ impl Crowd {
             let [x, z] = warp(u, v);
             let g = c.street_level(x, z);
             let p = [x, g.h, z];
+            // 플레이어 가까이에 모은다
+            let far = near.iter().all(|e| hypot(e[0] - x, e[2] - z) > CLOSE);
+            if far && rnd() > 0.12 {
+                continue;
+            }
             let clear = c
                 .posts_at(x, z)
                 .all(|q| hypot(q.p[0] - x, q.p[1] - z) > q.r + 0.6)
@@ -285,7 +305,7 @@ impl Crowd {
             from: edge,
             to,
             node: [i, j],
-            axis: side % 2 ^ 1,
+            axis: (side % 2) ^ 1,
             go: false,
         })
     }

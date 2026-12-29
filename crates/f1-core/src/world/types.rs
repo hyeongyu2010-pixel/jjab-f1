@@ -136,6 +136,8 @@ pub struct WorldOptions {
     /// 자유 주행 도시의 차와 사람의 수.
     pub traffic: Density,
     pub crowd: Density,
+    /// 자유 주행 도시의 경찰.
+    pub police: bool,
 }
 
 /// 많고 적음.
@@ -165,6 +167,7 @@ pub enum Badge {
     None,
     Civil,
     Taxi,
+    Police,
 }
 
 impl Default for WorldOptions {
@@ -194,6 +197,7 @@ impl Default for WorldOptions {
             weather: WeatherKind::Clear,
             traffic: Density::Many,
             crowd: Density::Many,
+            police: true,
         }
     }
 }

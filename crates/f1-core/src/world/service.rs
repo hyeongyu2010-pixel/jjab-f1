@@ -281,6 +281,10 @@ impl World {
             return false;
         };
         if self.track.roam {
+            if self.wanted() > 0 {
+                self.msg("수배 중에는 견인차를 부를 수 없어요");
+                return false;
+            }
             self.unhook(self.cars[i].id);
             self.cars[i].repair();
             self.put_on_road(i);

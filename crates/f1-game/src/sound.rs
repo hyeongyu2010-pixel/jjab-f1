@@ -213,6 +213,17 @@ impl Sound {
                 EventKind::Beep { p } => S::TruckBeep {
                     distance: DVec3::from_array(*p).distance(ear),
                 },
+                EventKind::Alarm { p } => S::Alarm {
+                    distance: DVec3::from_array(*p).distance(ear),
+                },
+                EventKind::Glass { a, .. } => S::Glass {
+                    distance: DVec3::from_array(*a).distance(ear),
+                },
+                EventKind::Siren { p } => S::Siren {
+                    distance: DVec3::from_array(*p).distance(ear),
+                    high: w.tk / 75 % 2 == 0,
+                },
+                EventKind::Wanted { .. } => S::Robbed,
                 EventKind::Steal { .. } => S::Steal,
                 EventKind::Robbed { .. } => S::Robbed,
                 EventKind::Trade { .. } => S::Trade,

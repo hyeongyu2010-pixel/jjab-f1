@@ -58,7 +58,7 @@ impl World {
     }
 
     /// 쓰지 않는 차를 보이지 않는 곳에 둔다.
-    fn stow(&mut self, i: usize) {
+    pub(super) fn stow(&mut self, i: usize) {
         let c = &mut self.cars[i];
         c.repair();
         c.driver = DriverKind::None;

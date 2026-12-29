@@ -18,8 +18,10 @@ mod crowd;
 mod drive;
 mod events;
 mod foot;
+mod heist;
 mod net;
 mod parked;
+mod police;
 mod race;
 mod repair;
 mod rng;
@@ -33,7 +35,9 @@ mod weather;
 use std::sync::Arc;
 
 pub use events::{Event, EventKind, FlyStage, FsdNotice, RopeNotice};
+pub use heist::{Break, Heist};
 pub use parked::Parked;
+pub use police::{Crime, Police};
 pub use rng::Rng;
 pub use service::Broken;
 pub use traffic::{Guide, Traffic};
@@ -186,6 +190,9 @@ pub struct World {
     pub parked: Option<Box<Parked>>,
     /// 도시의 보행자.
     pub crowd: Option<Box<crate::city::crowd::Crowd>>,
+    /// 슈퍼카 매장.
+    pub heist: Option<Box<Heist>>,
+    pub police: Option<Box<Police>>,
     /// 도시 지도에 찍은 목적지.
     pub guide: Option<Guide>,
 }
@@ -228,6 +235,8 @@ impl World {
         if w.track.roam {
             w.start_traffic();
             w.start_parked();
+            w.start_heist();
+            w.start_police();
             w.start_crowd();
         }
         w
@@ -280,6 +289,8 @@ impl World {
             traffic: None,
             parked: None,
             crowd: None,
+            heist: None,
+            police: None,
             guide: None,
             net: None,
         }
@@ -807,6 +818,8 @@ impl World {
         if self.traffic.is_some() {
             self.crowd_tick(h);
             self.traffic_tick(h);
+            self.heist_tick(h);
+            self.police_tick(h);
             if self.tk % 25 == 0 {
                 self.parked_tick();
             }
@@ -873,6 +886,8 @@ impl World {
             self.pilot_car(i, h);
         } else if self.players.len() > 1 && self.players[1].car == Some(id) {
             self.as_player(1, |w| w.pilot_car(i, h));
+        } else if self.entries[i].badge == Badge::Police && self.cars[i].driver == DriverKind::Ai {
+            // `police_tick`이 몬다
         } else if self.entries[i].driver.is_some() && self.cars[i].driver == DriverKind::Ai {
             if self.phase == Phase::Warmup && self.entries[i].racer {
                 self.drive_warm(i, h);

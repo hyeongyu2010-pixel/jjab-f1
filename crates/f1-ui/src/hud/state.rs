@@ -102,8 +102,21 @@ pub struct DriftState {
     pub charge: Option<f64>,
 }
 
+/// The chase in the open city.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WantedState {
+    pub stars: u8,
+    /// Out of sight: the stars blink.
+    pub blink: bool,
+    /// How far the police are with the arrest, 0..1.
+    pub caught: f32,
+    /// Where they look, and how far around it.
+    pub search: Option<([f64; 2], f64)>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudState {
+    pub wanted: Option<WantedState>,
     pub dash: Option<Dash>,
     pub tags: Vec<(String, Tag)>,
     pub damage: Option<DamageState>,
@@ -512,7 +525,9 @@ impl HudState {
                 Some((i, _)) if w.cars[i].speed < 12. => {
                     let id = w.cars[i].id;
                     let other = two && w.players[1 - n].car == Some(id);
-                    let verb = if driven(i) || other {
+                    let verb = if w.for_sale(id) {
+                        "훔치기"
+                    } else if driven(i) || other {
                         "빼앗아 타기"
                     } else {
                         "타기"
@@ -677,7 +692,8 @@ impl HudState {
         let player = &w.players[n];
         for (i, c) in w.cars.iter().enumerate() {
             // Passing traffic is not marked.
-            if Some(i) == car || c.kin && w.track.roam {
+            let still = c.parked && w.entries[i].badge != f1_core::world::Badge::None;
+            if Some(i) == car || w.track.roam && (c.kin || still) {
                 continue;
             }
             let e = &w.entries[i];
@@ -687,7 +703,9 @@ impl HudState {
                 let fill = e.colour().unwrap_or_else(|| "#ffd23c".into());
                 (9., fill, "#ffffff")
             } else {
-                let fill = if !e.racer {
+                let fill = if e.badge == f1_core::world::Badge::Police {
+                    "#2f7fe0"
+                } else if !e.racer {
                     "#8b9297"
                 } else if c.kind == VehicleId::F1 {
                     TEAMS[team].c[0]
@@ -702,6 +720,25 @@ impl HudState {
                 r,
                 fill,
                 edge,
+            });
+        }
+        self.wanted = w
+            .police
+            .as_ref()
+            .filter(|q| q.level > 0)
+            .map(|q| WantedState {
+                stars: q.level,
+                blink: q.searching(),
+                caught: q.caught as f32,
+                search: q.searching().then_some(([q.seen[0], q.seen[2]], q.radius)),
+            });
+        for v in w.track.city.iter().flat_map(|c| &c.venues) {
+            self.dots.push(Dot {
+                x: v.c[0],
+                z: v.c[1],
+                r: 8.,
+                fill: venue_colour(v.kind).into(),
+                edge: "#101214",
             });
         }
         let mine = match (&player.ped, car) {
@@ -738,5 +775,16 @@ impl HudState {
                 edge: "#ffffff",
             });
         }
+    }
+}
+
+/// The colour of a place on the maps.
+pub(super) fn venue_colour(k: f1_core::city::venue::VenueKind) -> &'static str {
+    use f1_core::city::venue::VenueKind as V;
+    match k {
+        V::Showroom => "#f2b632",
+        V::Bank => "#3fbf6b",
+        V::Police => "#2f7fe0",
+        V::Paint => "#e8552b",
     }
 }

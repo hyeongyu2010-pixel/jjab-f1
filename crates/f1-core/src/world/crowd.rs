@@ -21,7 +21,7 @@ impl World {
         };
         let mut t = Crowd::new(&city, roads(), count);
         let eyes = self.eyes();
-        let mut rng = self.rng.clone();
+        let mut rng = self.rng;
         for k in 0..count {
             t.place(&city, k, &eyes, FAR - 25.0, &mut || rng.next_f64(), &|_| {
                 true
@@ -113,11 +113,16 @@ impl World {
                 .iter()
                 .map(|e| hypot(e[0] - p.p[0], e[2] - p.p[2]))
                 .fold(f64::MAX, f64::min);
-            if p.on && far < FAR || budget == 0 {
+            // 가려진 먼 사람도 가까운 거리로 옮긴다
+            let idle = far > 100.0
+                && eyes
+                    .iter()
+                    .all(|e| !city.sees([e[0], e[1] + 2.4, e[2]], [p.p[0], p.p[1] + 1.0, p.p[2]]));
+            if p.on && far < FAR && !idle || budget == 0 {
                 continue;
             }
             budget -= 1;
-            let mut rng = self.rng.clone();
+            let mut rng = self.rng;
             let ok = |p: [f64; 3]| {
                 eyes.iter().all(|e| {
                     let d = hypot(e[0] - p[0], e[2] - p[2]);

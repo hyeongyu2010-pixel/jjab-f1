@@ -186,6 +186,15 @@ impl BigMap {
                 }
                 p.text(s, x, y, Align::Left, name);
             }
+            for v in w.track.city.iter().flat_map(|c| &c.venues) {
+                let q = to(m.map(v.c[0], v.c[1]));
+                dot(p, q, 9., css(super::state::venue_colour(v.kind)));
+                let (x, y) = (q.x + 12. * k, q.y - s.height() / 2.);
+                for (dx, dy) in [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)] {
+                    p.text(edge, x + dx, y + dy, Align::Left, v.name);
+                }
+                p.text(s, x, y, Align::Left, v.name);
+            }
         }
         if let Some(d) = ap.and_then(|(_, a)| a.dest) {
             pin(p, to(m.map(d.x, d.z)), k);

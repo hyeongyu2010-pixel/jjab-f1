@@ -291,6 +291,9 @@ impl Hud {
                 None => minimap(p, m, &state.dots, r),
             }
         }
+        if let Some(q) = &state.wanted {
+            wanted(p, q, a, split);
+        }
         dash(p, state, a, narrow, split);
         if let Some(d) = &state.damage {
             if split {
@@ -618,6 +621,10 @@ fn radar(p: &mut Painter, m: &MapShape, state: &HudState, at: [f64; 2], r: Rect)
             p.line(&line, w, c, false);
         }
     }
+    if let Some((q, r)) = state.wanted.and_then(|q| q.search) {
+        let c = to(world(q[0], q[1]));
+        p.circle(c.x, c.y, r as f32 * k, rgba(47, 127, 224, 0.28));
+    }
     if state.route.len() > 1 {
         let line: Vec<Vec2> = state.route.iter().map(|q| to(world(q[0], q[1]))).collect();
         p.line(&line, 4., rgb(0x3d95ff), false);
@@ -631,6 +638,43 @@ fn radar(p: &mut Painter, m: &MapShape, state: &HudState, at: [f64; 2], r: Rect)
         p.circle(c.x, c.y, d.r * 0.62 - 0.6, css(&d.fill));
     }
     p.cv.restore();
+}
+
+/// Stars of the chase, under the top edge.
+fn wanted(p: &mut Painter, q: &state::WantedState, a: Rect, split: bool) {
+    let r = if split { 11. } else { 16. };
+    let (x, y) = (a.cx(), a.y + if split { 26. } else { 40. });
+    let back = rect(x - r * 4.6, y - r * 1.5, r * 9.2, r * 3.);
+    p.fill(back, 10., rgba(15, 17, 19, 0.55));
+    // Blinks without a clock of its own: the search circle grows steadily.
+    let on = q.search.is_none_or(|(_, r)| (r / 6.) as i64 % 2 == 0);
+    for i in 0..3u8 {
+        let mid = Vec2::new(x + (f32::from(i) - 1.) * r * 2.7, y);
+        let c = match (i < q.stars, on) {
+            (true, true) => rgb(0xffd23c),
+            (true, false) => rgb(0x9aa3aa),
+            _ => rgba(255, 255, 255, 0.16),
+        };
+        // Five triangles and the middle: the polygon filler wants convex shapes.
+        let at = |k: usize, r: f32| {
+            let t = k as f32 * std::f32::consts::PI / 5. - std::f32::consts::FRAC_PI_2;
+            mid + Vec2::new(t.cos(), t.sin()) * r
+        };
+        for k in 0..5 {
+            let tip = [
+                mid,
+                at(2 * k + 9, r * 0.42),
+                at(2 * k, r),
+                at(2 * k + 1, r * 0.42),
+            ];
+            p.polygon(&tip, c);
+        }
+    }
+    if q.caught > 0.02 {
+        let bar = rect(back.x, back.bottom() + 6., back.w, 6.);
+        p.fill(bar, 3., rgba(15, 17, 19, 0.6));
+        p.fill(rect(bar.x, bar.y, bar.w * q.caught.min(1.), bar.h), 3., RED);
+    }
 }
 
 fn minimap(p: &mut Painter, m: &MapShape, dots: &[Dot], r: Rect) {
