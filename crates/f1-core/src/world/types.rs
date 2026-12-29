@@ -18,6 +18,8 @@ pub struct Pilot {
     pub face: Option<people::Face>,
     /// 플레이어가 고른 헬멧 색.
     pub helmet: Option<String>,
+    /// 고른 차의 도색.
+    pub paint: Option<crate::paint::Paint>,
     /// 온라인에서 이 사람의 peer 번호.
     pub peer: Option<u32>,
     pub me: bool,
@@ -31,6 +33,7 @@ impl Pilot {
             team: 0,
             face: None,
             helmet: None,
+            paint: None,
             peer: None,
             me: false,
         }
@@ -443,6 +446,8 @@ pub struct Entry {
     pub racer: bool,
     pub grid: Option<u32>,
     pub livery: Option<[String; 3]>,
+    /// The car's own paint, over any livery.
+    pub paint: Option<crate::paint::Paint>,
     pub driver: Option<crate::ai::Driver>,
     pub last_i: usize,
     pub raw: i64,
@@ -482,7 +487,16 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// The colour that marks the car on maps, when it has one of its own.
+    pub fn colour(&self) -> Option<String> {
+        match self.paint {
+            Some(p) => Some(crate::paint::hex(p.main)),
+            None => self.livery.as_ref().map(|l| l[0].clone()),
+        }
+    }
+
     pub(crate) fn new(pilot: Option<Pilot>) -> Entry {
+        let paint = pilot.as_ref().and_then(|p| p.paint);
         Entry {
             pilot,
             pilot_now: None,
@@ -503,6 +517,7 @@ impl Entry {
             racer: false,
             grid: None,
             livery: None,
+            paint,
             driver: None,
             last_i: 0,
             raw: 0,

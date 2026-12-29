@@ -157,6 +157,7 @@ const EDGES: &[Act] = &[
     Act::god,
     Act::tyre,
     Act::tow,
+    Act::repair,
     Act::again,
     Act::enter,
     Act::cam,

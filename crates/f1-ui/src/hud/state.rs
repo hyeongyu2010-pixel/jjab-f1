@@ -425,8 +425,8 @@ impl HudState {
             let (c, e) = (&w.cars[i], &w.entries[i]);
             let home = e.home.as_ref();
             let team = home.map_or(0, |p| p.team) % TEAMS.len();
-            let color = if let Some(l) = &e.livery {
-                l[0].clone()
+            let color = if let Some(c) = e.colour() {
+                c
             } else if id == me && !e.is_cheat && home.is_some_and(|p| p.me) {
                 s.col[0].clone()
             } else if c.kind == VehicleId::F1 {
@@ -641,6 +641,17 @@ impl HudState {
                 },
             );
         }
+        if car.is_some_and(|i| player.mode == PlayerMode::Drive && w.needs_repair(i)) {
+            let at = usize::from(list.first().is_some_and(|p| p.kind == PromptKind::Tow));
+            list.insert(
+                at,
+                Prompt {
+                    key: key(Act::repair),
+                    text: "제자리 수리".into(),
+                    kind: PromptKind::Hint,
+                },
+            );
+        }
         let spare = w.spare().is_some();
         if spare || w.broken() != f1_core::world::Broken::No {
             let at = usize::from(list.first().is_some_and(|p| p.kind == PromptKind::Tow));
@@ -673,7 +684,7 @@ impl HudState {
             let human = w.players.iter().any(|p| p.car == Some(c.id));
             let team = e.home.as_ref().map_or(0, |p| p.team) % TEAMS.len();
             let (r, fill, edge) = if human {
-                let fill = e.livery.as_ref().map_or("#ffd23c".into(), |l| l[0].clone());
+                let fill = e.colour().unwrap_or_else(|| "#ffd23c".into());
                 (9., fill, "#ffffff")
             } else {
                 let fill = if !e.racer {

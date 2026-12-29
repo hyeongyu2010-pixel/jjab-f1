@@ -49,6 +49,7 @@ pub fn options(s: &Settings, cheat: bool) -> WorldOptions {
     let a = s.assist;
     let mut me = Pilot::new(s.me.name.clone(), s.me.no);
     me.helmet = Some(s.helmet.clone());
+    me.paint = s.paint.get(car.key()).copied();
     me.face = Some(f1_core::people::Face {
         skin: s.me.face.skin,
         hair: s.me.face.hair,
@@ -65,6 +66,7 @@ pub fn options(s: &Settings, cheat: bool) -> WorldOptions {
         let kind = vehicle(&s.two.car);
         let mut pilot = Pilot::new(s.two.name.clone(), 2);
         pilot.team = 3;
+        pilot.paint = s.two.paint.get(kind.key()).copied();
         pilot.face = Some(f1_core::people::DRIVERS[7].face);
         SecondPlayer {
             car: kind,

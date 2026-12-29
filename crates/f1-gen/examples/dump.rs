@@ -61,14 +61,14 @@ fn main() -> std::io::Result<()> {
         }
         std::fs::write(dir.join(format!("{key}.obj")), obj(&parts))?;
         if let Some(ds) = design(key) {
-            let [colour, mask] = draw_atlas(key, d.name, ds.col, 2048, 17);
+            let [colour, mask] = draw_atlas(key, d.name, ds.col, 2048, 17, false);
             std::fs::write(dir.join(format!("{key}.png")), colour.to_png())?;
             std::fs::write(dir.join(format!("{key}-mask.png")), mask.to_png())?;
         }
     }
     let driver = &DRIVERS[0];
     let team = &TEAMS[driver.team];
-    let sheet = decal(driver.name, driver.no, team.name, team.c, false);
+    let sheet = decal(driver.name, driver.no, team.name, team.c, false, false);
     std::fs::write(dir.join("decal.png"), sheet.to_png())?;
     let suit = suit_texture(driver.name, driver.no, team.name, team.c, false);
     std::fs::write(dir.join("suit.png"), suit.to_png())?;

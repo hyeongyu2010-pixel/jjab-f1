@@ -187,6 +187,7 @@ impl Sound {
                     RopeNotice::Caught => S::RopeCaught,
                     RopeNotice::Miss | RopeNotice::Slip => continue,
                 },
+                EventKind::Repair { .. } => S::RopeFix,
                 EventKind::Fly { stage } => match stage {
                     FlyStage::Takeoff => S::FlyTakeOff,
                     FlyStage::Approach => S::FlyAutoLand,

@@ -2,6 +2,7 @@
 //! per-frame poses, lights, crash damage, debris, the contact shadow and the
 //! dash screen. Everything is plain data; the renderer owns the nodes.
 
+use f1_core::paint::{hex, Paint};
 use f1_core::physics::{Car, Dent, DentKind};
 use f1_core::vehicles::VehicleId;
 
@@ -128,6 +129,22 @@ pub fn colors(
     c.map(str::to_string)
 }
 
+/// A little above the middle of the painted body.
+fn split_height(model: &Model) -> f32 {
+    let (Some(at), Some(zone)) = (model.body.attr("position"), model.body.attr("aZ")) else {
+        return 0.7;
+    };
+    let mut y: Vec<f32> = at
+        .data
+        .chunks_exact(3)
+        .zip(&zone.data)
+        .filter(|(_, &z)| z == 1.0)
+        .map(|(p, _)| p[1])
+        .collect();
+    y.sort_by(f32::total_cmp);
+    y.get(y.len() * 6 / 10).copied().unwrap_or(0.7)
+}
+
 /// Uniforms of `shaders/car.wgsl` that stay fixed for one car. The dynamic
 /// ones (brake, rain, heat, head lamps) are the instance parameter.
 #[derive(Clone, Debug)]
@@ -148,6 +165,10 @@ pub struct CarPaint {
     pub gold: bool,
     /// `[x, y, width, height]` of the steering wheel screen.
     pub screen: Option<[f64; 4]>,
+    /// The player's own paint; `colors` are then its colours.
+    pub custom: Option<Paint>,
+    /// Height the two tone pattern changes at.
+    pub split: f32,
 }
 
 impl CarPaint {
@@ -191,8 +212,34 @@ impl CarPaint {
             tyre: tyre.to_string(),
             gold: cheat,
             screen: None,
+            custom: None,
+            split: split_height(model),
             colors,
         }
+    }
+
+    /// `Material::color` of the car shader: the rim colour of an own paint.
+    pub fn color(&self) -> [f32; 4] {
+        match self.custom.and_then(|p| p.rim) {
+            Some(rim) => {
+                let [r, g, b] = Color::parse(&hex(rim)).linear();
+                [r, g, b, 1.0]
+            }
+            None => [1.0, 1.0, 1.0, 0.0],
+        }
+    }
+
+    /// `Material::uv_scale` and `normal_scale` of the car shader, which hold
+    /// the rest of an own paint.
+    pub fn codes(&self) -> ([f32; 2], f32) {
+        let Some(p) = self.custom else {
+            return ([1.0, 1.0], 1.0);
+        };
+        let code = 16 + u32::from(p.finish) + 8 * u32::from(p.pattern) + 64 * u32::from(p.glass);
+        let caliper = p.caliper.map_or(-1.0, |[r, g, b]| {
+            (u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)) as f32
+        });
+        ([code as f32, caliper], self.split)
     }
 
     /// The steering wheel screen, once the dash is in use.

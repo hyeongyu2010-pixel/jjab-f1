@@ -18,6 +18,11 @@
 //   user[6]  cabin discard: front z, rear z, half width, 1 when on
 //   user[7]  wheel arches: front z, rear z, radius, 1 to reflect the probe
 //   emissive_rough.rgb  helmet centre (not an emissive colour here)
+//   color        own paint: rim.rgb, 1 to use it
+//   uv.x         own paint: 16 + finish + 8 pattern + 64 glass tint; below 16 none
+//   uv.y, uv.z   own paint: caliper colour packed or -1, two tone split height
+//
+// Instance color alpha below 0.75 marks a wheel.
 //
 // Textures: t0 dash screen, t2 atlas colour or decal, t3 atlas mask.
 // Instance param: brake light 0/1, rain/harvest light, brake heat, head lamps.
@@ -116,6 +121,19 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let head = i.param.w;
     let time = g.camera.w;
 
+    let custom = m.uv.x >= 16.0;
+    var finish = 0;
+    var style = 0;
+    var tint = 0;
+    if custom {
+        let code = i32(m.uv.x - 16.0 + 0.5);
+        finish = code % 8;
+        style = (code / 8) % 8;
+        tint = code / 64;
+    }
+    let wheel = i.color.a < 0.75;
+    var flake = false;
+
     let z = i32(i.a.x + 0.5);
     let p = i.local;
     let ln = normalize(i.local_normal);
@@ -158,7 +176,20 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         var a = C3;
         if z == 1 { a = C1; }
         if z == 2 { a = C2; }
-        if z < 3 && has_atlas < 0.5 {
+        if z < 3 && style >= 2 {
+            if style == 2 {
+                if z == 1 {
+                    let d = abs(p.x);
+                    a = mix(C1, C2, car_ss(0.006, 0.0, abs(d - 0.13) - 0.07));
+                    a = mix(a, C3, car_ss(0.004, 0.0, abs(d - 0.235) - 0.012));
+                }
+            } else if style == 3 {
+                a = mix(C1, C2, car_ss(-0.005, 0.005, p.y - m.uv.z));
+                a = mix(a, C3, car_ss(0.004, 0.0, abs(p.y - m.uv.z) - 0.012));
+            } else {
+                a = mix(C1, C2, car_ss(-1.5, 1.7, p.z));
+            }
+        } else if z < 3 && has_atlas < 0.5 && style == 0 {
             let l = p.z + 1.85;
             var f = 0.0;
             if pattern < 0.5 {
@@ -199,9 +230,30 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         c = a;
         rough = 0.34;
         coat = 1.0;
+        if finish == 1 {
+            rough = 0.7;
+            coat = 0.0;
+        } else if finish == 2 {
+            flake = true;
+            metal = 0.72;
+            rough = 0.38;
+            c *= 1.0 + 0.7 * (car_dn(p * 300.0) - 0.5) * (1.0 - car_ss(2.0, 9.0, dist));
+        } else if finish == 3 {
+            flake = true;
+            metal = 0.3;
+            rough = 0.26;
+            let edge = pow(1.0 - clamp(dot(normalize(-i.world), (*s).normal), 0.0, 1.0), 1.5);
+            c = mix(c, mix(c.brg, vec3f(1.0), 0.45), clamp(edge * 1.2, 0.0, 0.85)) + vec3f(0.025);
+        } else if finish == 4 {
+            metal = 1.0;
+            rough = 0.04;
+            coat = 0.0;
+            c = c * 0.75 + vec3f(0.22);
+        }
         if gl > 0.02 {
             rough = mix(rough, 0.05, gl);
             metal = 0.0;
+            coat = mix(coat, 1.0, gl);
             if vD > 0.12 && gl > 0.8 {
                 // cracked glass: Voronoi cell edges
                 let gp = p * 15.0;
@@ -298,6 +350,31 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         glow = vec3f(1.0, 0.96, 0.88) * (0.3 + head * 6.0);
     }
 
+    if tint > 0 {
+        var glass = f32(z == 8);
+        if has_atlas > 0.5 && z == 1 { glass = mask.r; }
+        if glass > 0.02 {
+            var t = vec3f(0.001);
+            if tint == 2 { t = vec3f(0.01, 0.07, 0.24); }
+            if tint == 3 { t = vec3f(0.3, 0.18, 0.03); }
+            c = mix(c, t, glass * 0.85);
+            if tint > 1 { metal = mix(metal, 0.45, glass); }
+        }
+    }
+    if custom && wheel && m.color.a > 0.5 && z != 4 && z != 7 && z != 9 && z != 13 {
+        c = m.color.rgb;
+        metal = 0.6;
+        rough = 0.3;
+        coat = 0.0;
+    }
+    // brake calipers are part of a road car's body
+    if custom && !wheel && m.uv.y >= 0.0 && z == 10 && has_atlas > 0.5 && p.y < 0.75 && abs(p.x) > 0.5 {
+        let n = u32(m.uv.y + 0.5);
+        c = pow(vec3f(f32(n >> 16u), f32((n >> 8u) & 255u), f32(n & 255u)) / 255.0, vec3f(2.2));
+        rough = 0.3;
+        coat = 1.0;
+    }
+
     if vD > 0.01 && z != 4 {
         // scratches and chipped paint
         let k = clamp(vD, 0.0, 1.0);
@@ -353,7 +430,7 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         let n = (*s).normal;
         let r = reflect(-v, n);
         let seen = textureSampleLevel(probe_map, env_sampler, vec3f(-r.x, r.y, r.z), 0.0).rgb;
-        if metal > 0.5 {
+        if metal > 0.5 && !flake {
             (*s).specular_override = vec4f(seen * (*s).base.rgb * mix(0.3, 1.0, cO), 1.0);
         } else {
             let fr = min(0.62, 0.04 + 0.96 * pow(1.0 - max(dot(v, n), 0.0), 5.0));

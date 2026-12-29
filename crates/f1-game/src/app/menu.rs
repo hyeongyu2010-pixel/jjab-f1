@@ -2,7 +2,13 @@
 
 use super::App;
 use crate::camera::{MenuScene, MenuShot};
+use crate::setup;
+use f1_core::paint::{rgb, Paint};
 use f1_core::people::Face;
+use f1_core::people::TEAMS;
+use f1_core::vehicles::VehicleId;
+use f1_gen::carview;
+use f1_gen::roadcars::design;
 use f1_render::{Split, Vec2};
 use f1_ui::menu::Tab;
 use f1_view::people::DriverLook;
@@ -36,7 +42,37 @@ impl App {
         }
     }
 
+    /// The vehicle the menu shows: 2P's while its paint is being chosen.
+    pub(super) fn menu_vehicle(&self) -> VehicleId {
+        let s = &self.ui.settings;
+        setup::vehicle(if self.ui.menu.painting_2p() {
+            &s.two.car
+        } else {
+            &s.car
+        })
+    }
+
+    /// What that vehicle looks like without a paint of its own.
+    fn factory_paint(&self, id: VehicleId) -> Paint {
+        let s = &self.ui.settings;
+        let second = self.ui.menu.painting_2p();
+        let mine = (!second).then(|| [0, 1, 2].map(|i| s.col[i].as_str()));
+        let blue = (second && (s.two.car == "f1" || s.two.car == s.car))
+            .then_some(["#1c55d6", "#f3f5f7", "#ffd21f"]);
+        let team = TEAMS[if second { 3 } else { 0 }].c;
+        let colors = carview::colors(id, team, blue, false, mine);
+        let mut paint = Paint::new([0, 1, 2].map(|i| colors[i].as_str()));
+        paint.caliper = design(id.key()).and_then(|d| rgb(d.cal));
+        paint
+    }
+
     pub(super) fn draw_menu(&mut self, dt: f64, drag: Option<Vec2>) {
+        let kind = self.menu_vehicle();
+        if self.showcase.as_ref().is_some_and(|c| c.kind != kind) {
+            self.stage_car();
+        }
+        let factory = self.factory_paint(kind);
+        self.ui.menu.set_factory_paint(factory);
         let size = self.ui.devices.size;
         let look = self.driver_look();
         let mut r = self.renderer.borrow_mut();
@@ -73,7 +109,15 @@ impl App {
         };
         scenery.update(&mut r, &circuit.track, &frame);
         let helmet = self.ui.settings.helmet.clone();
-        self.cars.showcase(&mut r, car, &look, &helmet, camera, dt);
+        let s = &self.ui.settings;
+        // 2P's paint is shown while it is being chosen
+        let paint = if self.ui.menu.painting_2p() {
+            s.two.paint.get(car.kind.key())
+        } else {
+            s.paint.get(car.kind.key())
+        };
+        self.cars
+            .showcase(&mut r, car, &look, &helmet, paint.copied(), camera, dt);
         self.cars
             .stage_driver(&mut r, &look, car, &circuit.track, &circuit.terrain, dt);
     }

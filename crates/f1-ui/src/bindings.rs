@@ -166,9 +166,10 @@ actions! {
         look "뒤 보기" Both ["KeyB", ""] b(9);
         reset "트랙으로 복귀" Both ["KeyR", ""] b(10);
         tow "견인차 부르기" Both ["KeyG", ""] b(12);
+        repair "제자리 수리" Drive ["KeyU", ""] b(8);
         again "새 차로 다시 시작 (고장 났을 때)" Both ["KeyN", ""] None;
         chat "입력창 열기" Both ["KeyT", "Enter"] None;
-        hud "화면 정보 숨기기" Both ["KeyU", ""] None;
+        hud "화면 정보 숨기기" Both ["F2", ""] None;
         pause "일시정지" Both ["Escape", "KeyP"] b(7);
         quit "메인으로 나가기 (두 번 누르기)" Both ["Backspace", ""] None;
     }
@@ -185,6 +186,7 @@ actions! {
         reset2 "트랙으로 복귀" Second ["Comma", "Numpad3"] b(10);
         tow2 "견인차 부르기" Second ["KeyL", "Numpad4"] b(12);
         tyre2 "피트에서 바꿀 타이어 고르기" Second ["KeyK", "Numpad5"] None;
+        repair2 "제자리 수리" Second ["BracketRight", "Numpad8"] b(8);
     }
 }
 

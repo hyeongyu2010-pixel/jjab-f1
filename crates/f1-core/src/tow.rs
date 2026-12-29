@@ -96,6 +96,32 @@ struct OnDeck {
     nose: [f64; 2],
 }
 
+/// 내려놓은 차를 바닥에 바르게 세운다. 적재함 뒤로 이은 평면이 굽은 길의 땅과
+/// 어긋나거나 차가 거꾸로 실렸을 때만 옮긴다 (그 밖에는 원본 그대로).
+fn set_down<T: TrackQuery + ?Sized>(c: &mut Car, track: &T, backwards: bool) {
+    let mut o = c.loc;
+    track.locate(c.p[0], c.p[2], c.p[1], o.i, &mut o);
+    track.surface(&mut o);
+    let h = c.hcg();
+    let off = c.p[1] - c.r[4] * h - o.h;
+    if off.abs() < 0.1 && !backwards {
+        return;
+    }
+    let n = [o.nx, o.ny, o.nz];
+    let t = [o.ax, o.sl, o.az];
+    let along = t[0] * n[0] + t[1] * n[1] + t[2] * n[2];
+    let f = nrm([0, 1, 2].map(|i| t[i] - n[i] * along));
+    let r = nrm(cross(f, n));
+    let foot = [c.p[0] - c.r[1] * h, o.h, c.p[2] - c.r[7] * h];
+    c.from_axes(r, n, f.map(|v| -v));
+    c.rotm();
+    c.p = [0, 1, 2].map(|i| foot[i] + n[i] * h);
+    c.v = [0.0; 3];
+    c.w = [0.0; 3];
+    (c.v_f, c.v_r, c.speed) = (0.0, 0.0, 0.0);
+    c.loc = o;
+}
+
 /// 견인 한 건. 차는 [`TowHost::cars`]의 인덱스로 가리킨다.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tow {
@@ -582,6 +608,7 @@ impl Tow {
                         wh.sx = 0.0;
                         wh.sy = 0.0;
                     }
+                    set_down(car, track, self.flip);
                     self.go(TowPhase::Leave);
                     self.vel = 0.0;
                     w.emit(TowEvent::Message("피트 도착. 정비를 시작합니다"));
@@ -634,6 +661,9 @@ impl Tow {
         let i0 = w.cars()[self.c].loc.i;
         let fw = ((qi + n - i0) % n) as f64 * track.ds();
         self.i0 = qi as f64;
+        // 피트는 멀 수 있으므로 위치를 처음부터 알려 준다
+        w.cars_mut()[self.c].loc.i = qi;
+        w.cars_mut()[self.v].loc.i = qi;
         self.s = -13.0;
         self.dd = qd;
         self.cd = qd;

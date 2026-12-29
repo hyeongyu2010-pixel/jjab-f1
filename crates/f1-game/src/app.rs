@@ -423,7 +423,7 @@ impl App {
     fn stage_car(&mut self) {
         let Some(c) = &self.circuit else { return };
         let s = &self.ui.settings;
-        let kind = setup::vehicle(&s.car);
+        let kind = self.menu_vehicle();
         let tyre =
             f1_core::vehicles::TyreId::from_key(&s.tyre).unwrap_or(f1_core::vehicles::TyreId::Soft);
         let mut car = Car::new(setup::spec(s, kind), tyre, kind);
@@ -524,6 +524,9 @@ impl App {
                     }
                     Act::tow => {
                         w.call_tow();
+                    }
+                    Act::repair => {
+                        w.repair_here(n);
                     }
                     Act::again if w.broken() != f1_core::world::Broken::No => {
                         if w.net.is_some() {
