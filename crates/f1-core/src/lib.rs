@@ -10,6 +10,7 @@
 pub mod ai;
 pub mod board;
 pub mod circuits;
+pub mod city;
 pub mod jsmath;
 pub mod offtracks;
 pub mod ped;

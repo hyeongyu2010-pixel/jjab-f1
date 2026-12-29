@@ -28,7 +28,7 @@ use engine::{
 };
 use f1_core::physics::{Car, STEP};
 use f1_core::track::Track;
-use f1_core::track_data::{all_raw, RawTrack};
+use f1_core::track_data::{game_raw, RawTrack};
 use f1_core::weather::WeatherKind;
 use f1_core::world::{EventKind, FlyStage, Phase, PlayerMode, RopeNotice, World};
 use f1_render as fr;
@@ -167,7 +167,7 @@ impl App {
             Some(g) => g.auto,
             None => quality.name != Quality::ULTRA.name && quality.name != Quality::EXTREME.name,
         } && auto.as_ref().is_none_or(|a| a.windowed);
-        let raw = Arc::new(all_raw());
+        let raw = Arc::new(game_raw());
         let sound = Sound::new(&settings);
         let mut ui = Ui::new(&mut r.canvas, settings, &raw)?;
         ui.weather_ready = true;

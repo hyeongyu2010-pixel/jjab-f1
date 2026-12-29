@@ -200,6 +200,35 @@ fn cameras(t: &Track, scene: &f1_scenery::Scene) -> [Cam; 5] {
     ]
 }
 
+/// Views of the city: grid position, height above the ground and the target.
+fn city_cameras() -> Vec<Cam> {
+    use f1_core::city::{city, warp};
+    let c = city();
+    let at = |[u, v, h]: [f64; 3], level: f64| {
+        let [x, z] = warp(u, v);
+        DVec3::new(x, c.ground(x, z, level).h + h, z)
+    };
+    #[rustfmt::skip]
+    let list: [(&'static str, [f64; 3], [f64; 3], f64, f32); 13] = [
+        ("overview", [-900.0, 1150.0, 420.0], [60.0, -150.0, 0.0], 5.0, 55.0),
+        ("top", [0.0, 20.0, 1500.0], [0.0, -140.0, 0.0], 5.0, 60.0),
+        ("start", [30.0, 362.0, 2.6], [-200.0, 361.0, 2.0], 5.0, 60.0),
+        ("pits", [-40.0, 420.0, 26.0], [-300.0, 365.0, 0.0], 5.0, 60.0),
+        ("harbourside", [-480.0, 190.0, 1.8], [-480.0, 0.0, 6.0], 5.0, 62.0),
+        ("ramp_down", [-470.0, -60.0, 2.2], [-330.0, -60.0, -3.0], 20.0, 62.0),
+        ("tunnel", [-330.0, -60.0, 1.6], [-150.0, -60.0, 1.5], 0.0, 65.0),
+        ("downtown", [0.0, -90.0, 1.8], [0.0, -330.0, 12.0], 20.0, 65.0),
+        ("shops", [309.0, 120.0, 1.7], [292.0, -20.0, 5.0], 20.0, 62.0),
+        ("deck", [840.0, -200.0, 1.7], [842.0, 0.0, 0.5], 40.0, 65.0),
+        ("under", [852.0, 150.0, 1.7], [836.0, -60.0, 5.0], 5.0, 62.0),
+        ("beach", [300.0, 462.0, 1.7], [-100.0, 455.0, 6.0], 5.0, 62.0),
+        ("junction", [282.0, 238.0, 6.0], [310.0, 200.0, 0.0], 5.0, 65.0),
+    ];
+    list.iter()
+        .map(|&(name, eye, to, level, fov)| (name, at(eye, level), at(to, level), fov))
+        .collect()
+}
+
 fn camera(c: &Cam) -> Camera {
     Camera {
         position: c.1,
@@ -251,7 +280,7 @@ fn main() -> Result<()> {
     let quality = Quality::HIGH;
     let mut r = Renderer::new(quality);
     let mut json = Vec::new();
-    for raw in f1_core::track_data::all_raw() {
+    for raw in f1_core::track_data::game_raw() {
         if which != "all" && !which.split(',').any(|w| w == raw.id) {
             continue;
         }
@@ -294,7 +323,12 @@ fn main() -> Result<()> {
             slowest.0,
             slowest.1,
         );
-        for cam in cameras(&track, &scene) {
+        let cams = if track.city.is_some() {
+            city_cameras()
+        } else {
+            cameras(&track, &scene).to_vec()
+        };
+        for cam in cams {
             let name = format!("{}_{}", raw.id, cam.0);
             json.push(format!(
                 "{{\"id\":\"{}\",\"view\":\"{}\",\"eye\":{:?},\"to\":{:?},\"fov\":{}}}",

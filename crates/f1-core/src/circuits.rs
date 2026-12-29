@@ -110,7 +110,10 @@ impl Circuit {
 
 /// id로 서킷을 찾는다.
 pub fn circuit(id: &str) -> Option<&'static Circuit> {
-    CIRCUITS.iter().find(|c| c.id == id)
+    CIRCUITS
+        .iter()
+        .find(|c| c.id == id)
+        .or_else(|| crate::city::street::circuit(id))
 }
 
 #[allow(clippy::too_many_arguments)]

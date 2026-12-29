@@ -220,6 +220,8 @@ pub struct Track {
     pub tl: Vec<u8>,
     pub tr: Vec<u8>,
     pub cross: Vec<Cross>,
+    /// 도시 안의 서킷 ([`crate::city`]). 다른 서킷에는 없다.
+    pub city: Option<std::sync::Arc<crate::city::City>>,
 }
 
 type Cells = HashMap<(i64, i64), Vec<usize>>;
@@ -304,6 +306,7 @@ impl Track {
             tl: Vec::new(),
             tr: Vec::new(),
             cross: Vec::new(),
+            city: None,
         };
         if let Some(off) = &raw.off {
             t.jumps = off.jumps.clone();
@@ -339,6 +342,9 @@ impl Track {
         t.build_line();
         t.build_kerbs();
         t.build_runoff();
+        if crate::city::street::circuit(meta.id).is_some() {
+            crate::city::street::fit(&mut t);
+        }
         t
     }
 

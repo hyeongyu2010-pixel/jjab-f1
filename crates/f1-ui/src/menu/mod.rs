@@ -38,7 +38,25 @@ pub struct TrackInfo {
     pub pole_practice: bool,
 }
 
+/// Headings of the track list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrackGroup {
+    Real,
+    City,
+    OffRoad,
+}
+
 impl TrackInfo {
+    pub fn group(&self) -> TrackGroup {
+        if self.off_road {
+            TrackGroup::OffRoad
+        } else if self.id.starts_with("haeon") {
+            TrackGroup::City
+        } else {
+            TrackGroup::Real
+        }
+    }
+
     pub fn all(raw: &[RawTrack]) -> Vec<TrackInfo> {
         raw.iter().filter_map(TrackInfo::new).collect()
     }

@@ -127,6 +127,13 @@ pub fn all_raw() -> Vec<RawTrack> {
     raw
 }
 
+/// 메뉴에 나오는 모든 트랙: [`all_raw`]에 도시 서킷을 더한다.
+pub fn game_raw() -> Vec<RawTrack> {
+    let mut raw = all_raw();
+    raw.push(crate::city::street::raw());
+    raw
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

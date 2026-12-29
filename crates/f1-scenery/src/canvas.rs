@@ -24,7 +24,7 @@ pub const BRANDS: [(&str, &str, &str, &str, Option<&str>); 10] = [
 ];
 pub const NB: usize = BRANDS.len();
 
-fn finish(name: &'static str, c: Canvas, repeat: bool, anisotropy: u32) -> Texture {
+pub(crate) fn finish(name: &'static str, c: Canvas, repeat: bool, anisotropy: u32) -> Texture {
     let img = c.into_image();
     let row = img.width as usize * 4;
     let rgba = img

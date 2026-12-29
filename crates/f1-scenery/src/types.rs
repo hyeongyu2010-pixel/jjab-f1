@@ -95,6 +95,9 @@ pub enum Shader {
     Cactus,
     RacingLine,
     Beacon,
+    Street,
+    Facade,
+    Concrete,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

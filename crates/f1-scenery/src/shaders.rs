@@ -22,6 +22,9 @@ pub fn source(shader: Shader) -> Option<&'static str> {
         Shader::Cactus => include_str!("shaders/cactus.wgsl"),
         Shader::RacingLine => include_str!("shaders/racing_line.wgsl"),
         Shader::Beacon => include_str!("shaders/beacon.wgsl"),
+        Shader::Street => include_str!("shaders/street.wgsl"),
+        Shader::Facade => include_str!("shaders/facade.wgsl"),
+        Shader::Concrete => include_str!("shaders/concrete.wgsl"),
         Shader::Standard => return None,
     })
 }
@@ -66,6 +69,9 @@ mod tests {
             Shader::Cactus,
             Shader::RacingLine,
             Shader::Beacon,
+            Shader::Street,
+            Shader::Facade,
+            Shader::Concrete,
         ];
         for s in all {
             if let Some(src) = source(s) {

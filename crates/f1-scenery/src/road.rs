@@ -119,10 +119,11 @@ pub fn road(b: &mut Builder, prof: &[f32]) {
                 v
             };
             let (ol, or) = (sorted(wl, bl), sorted(wr, br));
-            let sk = t.cross.iter().any(|c| {
-                let q = i.abs_diff(c.up);
-                q.min(n - q) as f64 * t.ds < 50.0
-            });
+            let sk = t.city.is_some()
+                || t.cross.iter().any(|c| {
+                    let q = i.abs_diff(c.up);
+                    q.min(n - q) as f64 * t.ds < 50.0
+                });
             let mut d: Vec<(f64, u8)> = Vec::with_capacity(40);
             d.push((bl + al + if sk { 0.02 } else { 3.6 }, 2));
             d.push((bl + al, 1));

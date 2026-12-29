@@ -325,8 +325,12 @@ impl Menu {
     ) {
         let tracks = ctx.tracks;
         let mut n = 0;
-        for (title, off) in [("실제 서킷", false), ("오프로드", true)] {
-            let list: Vec<&TrackInfo> = tracks.iter().filter(|t| t.off_road == off).collect();
+        for (title, group) in [
+            ("실제 서킷", TrackGroup::Real),
+            ("도시", TrackGroup::City),
+            ("오프로드", TrackGroup::OffRoad),
+        ] {
+            let list: Vec<&TrackInfo> = tracks.iter().filter(|t| t.group() == group).collect();
             if list.is_empty() {
                 continue;
             }

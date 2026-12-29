@@ -14,6 +14,7 @@ mod backdrop;
 mod barriers;
 mod builder;
 pub mod canvas;
+mod city;
 pub mod dynamic;
 pub mod grass;
 mod laps;
@@ -78,7 +79,11 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
         prof.join().expect("speed profile")
     });
     road::road(&mut b, &prof);
-    road::terrain(&mut b);
+    if let Some(city) = &track.city {
+        city::race(&mut b, city);
+    } else {
+        road::terrain(&mut b);
+    }
     b.tex(canvas::ads(detail.aniso));
     // Walled circuits are the off-road tracks.
     let walled = track.meta.wall.is_some();
@@ -96,9 +101,11 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
     }
     let props = pit::props(&mut b, &prof);
     pit::paints(&mut b);
-    trees::trees(&mut b);
-    backdrop::backdrop(&mut b);
-    backdrop::landmark(&mut b);
+    if track.city.is_none() {
+        trees::trees(&mut b);
+        backdrop::backdrop(&mut b);
+        backdrop::landmark(&mut b);
+    }
     let grass = (detail.grass > 0.0).then(|| grass::lod(&mut b));
     Scene {
         chunks: b.chunks,

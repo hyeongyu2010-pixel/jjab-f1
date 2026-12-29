@@ -4,8 +4,10 @@
 //! 만들 때 쓴 [`Track`]을 넘긴다.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::circuits::Mark;
+use crate::city::City;
 use crate::jsmath::{self, clamp, hypot, sin, smooth, Lcg};
 use crate::track::{Loc, Track};
 
@@ -84,6 +86,8 @@ pub struct Terrain {
     /// 나무 `[x, y, z, 크기, r, 회전]`의 반복.
     pub trees: Vec<f32>,
     cells: HashMap<(i64, i64), Vec<usize>>,
+    /// 도시 서킷에서 방호벽 바깥의 땅.
+    city: Option<Arc<City>>,
 }
 
 const APRON_CELL: f64 = 30.0;
@@ -96,6 +100,9 @@ fn at32(a: &[f32], i: usize) -> f64 {
 impl Terrain {
     /// `new Terrain(T)`. 원본의 `dens` 인수는 쓰이지 않아 옮기지 않았다.
     pub fn new(t: &Track) -> Self {
+        if t.city.is_some() {
+            return crate::city::street::terrain(t);
+        }
         let n = t.n;
         let look = &t.meta.look;
         let (mut x0, mut x1, mut z0, mut z1) = (1e9, -1e9, 1e9, -1e9);
@@ -129,6 +136,7 @@ impl Terrain {
             pit_b: PitBuilding::default(),
             trees: Vec::new(),
             cells: HashMap::new(),
+            city: None,
         };
         terrain.aprons(t);
 
@@ -242,6 +250,51 @@ impl Terrain {
         }
         terrain.place(t);
         terrain
+    }
+
+    /// 도시 서킷의 지형: 높이는 `h`가 정하고 나무는 없다.
+    pub fn street(
+        t: &Track,
+        stands: Vec<Stand>,
+        pit_b: PitBuilding,
+        h: impl Fn(f64, f64) -> f64,
+    ) -> Self {
+        let bounds = |a: &[f32]| {
+            a.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &v| {
+                (lo.min(f64::from(v)), hi.max(f64::from(v)))
+            })
+        };
+        let ((x0, x1), (z0, z1)) = (bounds(&t.px), bounds(&t.pz));
+        let margin = 420.0;
+        let c = 14.0;
+        let (x0, z0) = (x0 - margin, z0 - margin);
+        let w = ((x1 + margin - x0) / c).ceil() as usize + 1;
+        let rows = ((z1 + margin - z0) / c).ceil() as usize + 1;
+        let g = (0..w * rows)
+            .map(|k| h(x0 + (k % w) as f64 * c, z0 + (k / w) as f64 * c) as f32)
+            .collect();
+        Terrain {
+            c,
+            w,
+            h: rows,
+            x0,
+            z0,
+            x1: x0 + (w - 1) as f64 * c,
+            z1: z0 + (rows - 1) as f64 * c,
+            e: vec![0.0; w * rows],
+            g,
+            ap: [vec![0.35; t.n], vec![0.35; t.n]],
+            stands,
+            pit_b,
+            trees: Vec::new(),
+            cells: HashMap::new(),
+            city: None,
+        }
+    }
+
+    pub(crate) fn with_city(mut self, city: Arc<City>) -> Self {
+        self.city = Some(city);
+        self
     }
 
     /// 방호벽 위치의 도로 중심 대비 높이 (`edgeY`).
@@ -533,7 +586,10 @@ impl Terrain {
         let q = o.d.abs() - b;
         o.q = q;
         o.stand = None;
-        let te = self.h(x, z);
+        let te = match &self.city {
+            Some(c) if q > 0.0 => c.ground(x, z, y).h,
+            _ => self.h(x, z),
+        };
         if q <= 0.0 {
             t.surface(o);
             return o.h;
@@ -547,6 +603,8 @@ impl Terrain {
         let ap = at32(&self.ap[if left { 0 } else { 1 }], o.i);
         let mut h = if q < ap {
             hb
+        } else if self.city.is_some() {
+            te
         } else {
             jsmath::max(te, hb - (q - ap) * 0.9)
         };
