@@ -72,8 +72,8 @@ impl App {
             ..Default::default()
         };
         scenery.update(&mut r, &circuit.track, &frame);
-        let colors = self.ui.settings.col.clone();
-        self.cars.showcase(&mut r, car, &colors, camera, dt);
+        let helmet = self.ui.settings.helmet.clone();
+        self.cars.showcase(&mut r, car, &look, &helmet, camera, dt);
         self.cars
             .stage_driver(&mut r, &look, car, &circuit.track, &circuit.terrain, dt);
     }

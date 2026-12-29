@@ -29,6 +29,7 @@ use engine::{
 use f1_core::physics::{Car, STEP};
 use f1_core::track::Track;
 use f1_core::track_data::{all_raw, RawTrack};
+use f1_core::weather::WeatherKind;
 use f1_core::world::{EventKind, FlyStage, Phase, PlayerMode, RopeNotice, World};
 use f1_render as fr;
 use f1_render::glam::DVec3;
@@ -145,6 +146,7 @@ pub fn look(track: &Track) -> fr::Look {
         haze: l.haze as f32,
         fog: l.fog.map(|v| v as f32),
         grass: l.grass.map(|v| v as f32),
+        cumulus: false,
     }
 }
 
@@ -349,6 +351,9 @@ impl App {
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.ui.begin_race(&world);
         self.ui.weather_now = world.weather().map(|w| w.kind.key());
+        self.renderer.borrow_mut().look.cumulus = world
+            .weather()
+            .is_some_and(|w| w.kind != WeatherKind::Clear);
         {
             let mut r = self.renderer.borrow_mut();
             let dirt = world.track.dirt > 0.;
@@ -411,6 +416,7 @@ impl App {
         self.lan.tags.clear();
         self.menu_rig.reset();
         self.showcase = None;
+        self.renderer.borrow_mut().look.cumulus = false;
         self.state = State::Menu;
     }
 

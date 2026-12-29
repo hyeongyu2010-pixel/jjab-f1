@@ -407,13 +407,18 @@ impl WorldView {
         &mut self,
         r: &mut Renderer,
         car: &Car,
-        colors: &[String; 3],
+        me: &DriverLook,
+        helmet: &str,
         camera: DVec3,
         dt: f64,
     ) {
         if !self.cars.contains_key(&car.id) {
             let mut look = CarLook::new(car.kind);
-            look.mine = Some(colors.clone());
+            look.mine = Some(me.colors.clone());
+            look.name = me.name.clone();
+            look.no = me.no;
+            look.team_name = me.team_name.clone();
+            look.helmet = Some(helmet.to_string());
             let v = CarView::new(&mut self.garage, r, car, &look);
             self.cars.insert(car.id, v);
         }

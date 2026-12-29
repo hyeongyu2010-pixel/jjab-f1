@@ -74,7 +74,12 @@ fn fs_up(i: VsOut) -> @location(0) vec4f {
 }
 
 // --- SSAO ------------------------------------------------------------------
-fn view_pos(p: vec2f) -> vec3f {
+fn view_pos(at: vec2f) -> vec3f {
+    // At half resolution `at` is the corner of four depth texels, where
+    // nearest sampling picks one or another row by row and bands flat ground.
+    // Take one of them, always the same, and reconstruct from its centre.
+    let dim = vec2f(textureDimensions(t_d));
+    let p = (floor(at * dim + 0.25) + 0.5) / dim;
     let z = lz(depth_at(p));
     let n = vec2f(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0);
     return vec3f(n.x * u.f.x * u.e.w * z, n.y * u.e.w * z, -z);
@@ -192,7 +197,7 @@ fn lens_spot(uv: vec2f, aspect: f32, time: f32, amount: f32) -> vec3f {
     let born = floor(time * (0.1 + 0.12 * h.z) + h.x * 7.0);
     if fract(h.y * 13.7 + born * 0.37) > amount * 0.35 * edge { return vec3f(0.0); }
     let centre = cell + 0.25 + 0.5 * h.xy;
-    let size = 0.05 + 0.09 * h.z;
+    let size = 0.1 + 0.16 * h.z;
     let d = q - centre;
     let mask = (1.0 - smoothstep(size * 0.55, size, length(d))) * (1.0 - smoothstep(0.6, 1.0, life));
     return vec3f(d / grid, mask);
@@ -294,7 +299,7 @@ fn fs_out(i: VsOut) -> @location(0) vec4f {
     c *= mix(vec3f(1.0), vec3f(0.9, 0.99, 1.13), u.f.z);
     c = agx(c * u.c.w, u.b.z);
     c += vec3f(u.a.w) * vec3f(1.0, 0.95, 0.85);
-    if u.f.w < 0.0 { c = mix(c, vec3f(0.75, 0.8, 0.88), spot.z * 0.45); }
+    if u.f.w < 0.0 { c = mix(c, vec3f(0.75, 0.8, 0.88), spot.z * 0.6); }
     if u.f.w > 0.0 { c += vec3f(0.05) * spot.z; }
     let dmg = u.c.y;
     let tint = 1.0 - dmg * (0.3 + dot(c0, c0) * 2.4);

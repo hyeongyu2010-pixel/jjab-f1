@@ -15,6 +15,12 @@ pub struct Look {
     pub fog: Option<f32>,
     /// Linear ground color of the surrounding grass.
     pub grass: [f32; 3],
+    /// March the cumulus layer of `sky.js` into the sky, and so into the
+    /// image based light. Off in clear weather: on Direct3D 11 (Chrome, Edge
+    /// and Firefox on Windows) the original's texture reads inside that loop
+    /// return nothing, so its players see thin cirrus only and a darker
+    /// ambient light. Cloudy weathers turn it on for their cloud shapes.
+    pub cumulus: bool,
 }
 
 impl Default for Look {
@@ -25,6 +31,7 @@ impl Default for Look {
             haze: 1.,
             fog: None,
             grass: [0.07, 0.13, 0.04],
+            cumulus: false,
         }
     }
 }
@@ -262,7 +269,12 @@ fn bake_panorama(gpu: &Gpu, look: &Look, size: [u32; 3]) -> (wgpu::Texture, Hori
             (look.sun[0] * 7.3 + look.sun[1] * 1.7) % 11.,
             steps as f32,
         ],
-        size: [width as f32, height as f32, 0., 0.],
+        size: [
+            width as f32,
+            height as f32,
+            f32::from(u8::from(look.cumulus)),
+            0.,
+        ],
     });
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("sky bake"),

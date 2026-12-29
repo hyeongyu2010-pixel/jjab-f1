@@ -26,6 +26,23 @@ How it was checked:
 - Not captured: loading stages, the tow truck close up, a real mouse and
   gamepad, LAN. Everything not listed rests on reading both sources.
 
+## Sky and light
+
+The original's sky code marches cumulus clouds, but on Direct3D 11 (the
+default of Chrome, Edge and Firefox on Windows) the texture reads inside that
+loop return nothing: the sky readback holds no cumulus, headed or headless, in
+the first and second race. With `textureLod` or a Vulkan backend about half of
+it is cloud. The port matches what Windows players see: thin cirrus only, in
+the sky and the ambient light (`Look::cumulus` turns the layer on; the cloudy
+off-road weathers use it). Players of the original on other systems may see
+clouds and a brighter shade. (One Ultra run out of many did show them; it did
+not happen again.)
+
+With the clouds equal, captures at all five quality levels on Monza, and on
+Spa, Red Canyon and the forest, agree within 2 levels (of 255) in the sky and
+sunlit road. Deep shade in the port is 2 to 8 levels darker; the cause is not
+found.
+
 ## Menu and flow
 
 | Behaviour | State | Note |
@@ -83,7 +100,7 @@ How it was checked:
 | Behaviour | State | Note |
 |---|---|---|
 | Circuit surroundings, start lights, autopilot beacon, guide line | ok | |
-| Smoke, dust, sparks, skid marks, exhaust, nitro, thrusters | ok | compared in captures; the sky and lighting differ somewhat (renderer) |
+| Smoke, dust, sparks, skid marks, exhaust, nitro, thrusters | ok | compared in captures |
 | Debris, detached wheels, damage shading | ok | |
 | Tow truck and its winch cable, ropes, hook marker | ok | |
 | Drivers on foot | ok | |

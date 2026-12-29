@@ -485,6 +485,7 @@ fn main() -> Result<()> {
         fog: l.fog.map(|v| v as f32),
         grass: l.grass.map(|v| v as f32),
         broken: false,
+        cumulus: false,
     };
     let floor = (
         r.add_mesh(floor()),

@@ -3,7 +3,7 @@
 struct Sky {
     sun: vec4f,      // xyz
     params: vec4f,   // cov, haze, seed, steps
-    size: vec4f,     // width, height
+    size: vec4f,     // width, height, cumulus
 }
 @group(0) @binding(0) var<uniform> sk: Sky;
 @group(0) @binding(1) var n3: texture_3d<f32>;
@@ -132,7 +132,8 @@ fn fs(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         radiance += tr * c * (sun_c * (0.20 + 0.5 * hg(mu, 0.6)) + amb * 0.35);
         tr *= 1.0 - c * 0.75;
     }
-    if d.y > 0.012 {
+    // `Look::cumulus`
+    if sk.size.z > 0.5 && d.y > 0.012 {
         let base = 1350.0;
         let thick = 1500.0;
         let t0 = rs(o, d, RE + base).y;
