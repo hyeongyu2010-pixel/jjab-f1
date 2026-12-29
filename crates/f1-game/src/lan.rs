@@ -584,11 +584,11 @@ fn tags(w: &World, camera: &f1_render::Camera, size: Vec2) -> Vec<NameTag> {
             _ => 1.45,
         };
         let name = e.pilot_now.as_ref().or(e.home.as_ref());
-        let color = e.livery.as_ref().map_or("#cf2318", |l| l[0].as_str());
+        let color = e.colour().unwrap_or_else(|| "#cf2318".into());
         put(
             name.map_or("", |p| p.name.as_str()),
             DVec3::from_array(c.p) + DVec3::new(0., height, 0.),
-            color,
+            &color,
             c.ghost,
         );
     }

@@ -1102,7 +1102,15 @@ pub(crate) fn luminance(hex: &str) -> f64 {
 }
 
 /// The F1 decal sheet (1024x512): side pod, engine cover, numbers, end plates.
-pub fn decal(name: &str, no: u32, team: &str, colors: [&str; 3], cheat: bool) -> Image {
+pub fn decal(
+    name: &str,
+    no: u32,
+    team: &str,
+    colors: [&str; 3],
+    cheat: bool,
+    // an edge around the lettering, for colours of the player's own
+    outline: bool,
+) -> Image {
     let mut g = Canvas::new(1024, 512);
     let ink = |c: &str| {
         if luminance(c) > 0.22 {
@@ -1114,8 +1122,14 @@ pub fn decal(name: &str, no: u32, team: &str, colors: [&str; 3], cheat: bool) ->
     g.text_align(TextAlign::Center);
     g.text_baseline(TextBaseline::Middle);
     let mut t = |s: &str, x: f64, y: f64, w: f64, px: f64, c: &str, weight: u16| {
-        g.fill_style(c);
         g.font(weight, px, false);
+        if outline && !cheat {
+            g.stroke_style(if c == "#ffffff" { "#111316" } else { "#ffffff" });
+            g.line_width(px * 0.14);
+            g.round_joins();
+            g.stroke_text(s, x, y, Some(w));
+        }
+        g.fill_style(c);
         g.fill_text(s, x, y, Some(w));
     };
     if cheat {

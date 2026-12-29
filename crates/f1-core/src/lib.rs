@@ -13,6 +13,7 @@ pub mod circuits;
 pub mod city;
 pub mod jsmath;
 pub mod offtracks;
+pub mod paint;
 pub mod ped;
 pub mod people;
 pub mod physics;

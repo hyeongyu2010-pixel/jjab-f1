@@ -189,6 +189,8 @@ impl HumanView {
             tyre: "#e8332a".to_string(),
             gold: false,
             screen: None,
+            custom: None,
+            split: 0.0,
         };
         let mut shell = garage.paint_material(&paint, [None; 4]);
         shell.motion_mask = false;
