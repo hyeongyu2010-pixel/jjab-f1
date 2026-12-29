@@ -342,7 +342,11 @@ impl Menu {
                 let small = style(14., 400, MUTE);
                 let tw = c.w - 30. - 78. - 12.;
                 let names = p.wrap(name, tw, t.name);
-                let detail = format!("{:.3} km · 코너 {}개", t.length / 1000., t.turns);
+                let detail = if t.roam() {
+                    "신호등과 시내 차량".to_string()
+                } else {
+                    format!("{:.3} km · 코너 {}개", t.length / 1000., t.turns)
+                };
                 let mut sub = p.wrap(small, tw, t.place);
                 sub.push(detail);
                 let text_h = names.len() as f32 * name.height() + 2. + sub.len() as f32 * 21.;
@@ -358,7 +362,11 @@ impl Menu {
                 let k = 78. / 110.;
                 let o = Vec2::new(r.x + 15., r.cy() - 82. * k / 2.);
                 let pts: Vec<Vec2> = t.icon.iter().map(|&q| o + q * k).collect();
-                p.line(&pts, 3. * k, INK, true);
+                if t.roam() {
+                    street_icon(p, o, k);
+                } else {
+                    p.line(&pts, 3. * k, INK, true);
+                }
                 let x = r.x + 15. + 90.;
                 let mut y = r.cy() - text_h / 2.;
                 for l in &names {
@@ -839,4 +847,19 @@ pub(crate) fn design_col(v: VehicleId) -> &'static str {
         VehicleId::Volt => "#d1521c",
         _ => "#cccccc",
     }
+}
+
+/// A few blocks and the elevated road, in the icon's 110x82 box.
+fn street_icon(p: &mut Painter, o: Vec2, k: f32) {
+    let mut line = |w: f32, c, q: &[[f32; 2]]| {
+        let q: Vec<Vec2> = q.iter().map(|&v| o + Vec2::from(v) * k).collect();
+        p.line(&q, w * k, c, false);
+    };
+    for x in [12., 34., 56., 98.] {
+        line(3., INK, &[[x, 8.], [x, 74.]]);
+    }
+    for y in [8., 30., 52., 74.] {
+        line(3., INK, &[[12., y], [98., y]]);
+    }
+    line(6., RED, &[[34., 30.], [68., 30.], [77., 39.], [77., 74.]]);
 }

@@ -503,7 +503,7 @@ impl World {
             }
             c.hold = race;
         }
-        if self.options.mode == GameMode::Free && self.options.p2.is_none() {
+        if self.options.mode == GameMode::Free && self.options.p2.is_none() && !self.track.roam {
             self.exit(true);
         }
         if self.net.is_none() && self.wants_warmup() {
