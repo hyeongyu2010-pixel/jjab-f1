@@ -10,6 +10,7 @@ use f1_core::physics::Car;
 use f1_core::terrain::Terrain;
 use f1_core::track::Loc;
 use f1_core::track::Track;
+use f1_core::vehicles::VehicleId;
 use f1_core::world::{GameMode, Pilot, PlayerMode, World};
 use f1_gen::carview::DashInfo;
 use f1_render::glam::DVec3;
@@ -150,8 +151,27 @@ impl WorldView {
         }
     }
 
+    /// Drops the view of car `id` if it was built for another vehicle.
+    fn forget_other_vehicle(&mut self, r: &mut Renderer, id: usize, kind: VehicleId) {
+        if self.cars.get(&id).is_some_and(|v| v.kind() != kind) {
+            if let Some(v) = self.cars.remove(&id) {
+                v.remove(r);
+            }
+        }
+    }
+
+    /// The menu's car was set up anew (`stageCar`): build its view again, so
+    /// that paint, number and names show too.
+    pub fn restage(&mut self, r: &mut Renderer) {
+        for (_, v) in self.cars.drain() {
+            v.remove(r);
+        }
+        self.garage.trim(r);
+    }
+
     fn spawn(&mut self, r: &mut Renderer, world: &World, i: usize, colors: &[String; 3]) {
         let car = &world.cars[i];
+        self.forget_other_vehicle(r, car.id, car.kind);
         if self.cars.contains_key(&car.id) {
             return;
         }
@@ -412,6 +432,8 @@ impl WorldView {
         camera: DVec3,
         dt: f64,
     ) {
+        // Every menu car has the same id.
+        self.forget_other_vehicle(r, car.id, car.kind);
         if !self.cars.contains_key(&car.id) {
             let mut look = CarLook::new(car.kind);
             look.mine = Some(me.colors.clone());

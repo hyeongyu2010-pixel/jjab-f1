@@ -433,6 +433,7 @@ impl App {
             car.step(&*c.track, &grip, STEP);
         }
         self.showcase = Some(Box::new(car));
+        self.cars.restage(&mut self.renderer.borrow_mut());
     }
 
     fn input(&mut self, physical: &[PhysicalInput], events: &[UiInput]) {
@@ -463,7 +464,15 @@ impl App {
                 self.open_menu();
             }
             MenuAction::TrackChanged => self.load(Purpose::Menu),
-            MenuAction::CarChanged => self.showcase = None,
+            // At once, so that no frame goes without the new car. The number,
+            // names and colours on it come with the driver's changes.
+            MenuAction::CarChanged | MenuAction::DriverChanged => {
+                if matches!(self.state, State::Menu) {
+                    self.stage_car();
+                } else {
+                    self.showcase = None;
+                }
+            }
             MenuAction::GraphicsChanged => {
                 let preset = self.preset();
                 let s = &self.ui.settings;
@@ -481,7 +490,6 @@ impl App {
             }
             MenuAction::SoundChanged => self.sound.settings(&self.ui.settings),
             MenuAction::Resume
-            | MenuAction::DriverChanged
             | MenuAction::TabChanged(_)
             | MenuAction::ToggleGod
             | MenuAction::ToggleGuide => {
