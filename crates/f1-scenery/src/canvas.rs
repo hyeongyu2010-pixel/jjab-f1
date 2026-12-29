@@ -423,6 +423,57 @@ pub fn banner(name: &str) -> Texture {
     finish("banner", g, false, 8)
 }
 
+/// Guide signs of the city's elevated road and underpass, a row each.
+pub fn road_signs() -> Texture {
+    const UP: Option<f64> = Some(0.0);
+    let mut g = Canvas::new(1024, 1024);
+    for (k, (title, sub, arrow)) in [
+        ("해안 고가도로", "해온항 · 해안로", UP),
+        ("해안 고가도로", "북부대로 · 시청", UP),
+        ("시청 지하차도", "높이 제한 4.5 m", None),
+        ("해안로 출구", "해온항 800 m", Some(0.7)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let y = k as f64 * 256.0;
+        g.fill_style("#eef1ee");
+        g.fill_rect(0.0, y, 1024.0, 256.0);
+        g.fill_style(if arrow.is_some() {
+            "#0f6a43"
+        } else {
+            "#17427c"
+        });
+        g.fill_rect(9.0, y + 9.0, 1006.0, 238.0);
+        g.fill_style("#fff");
+        let x = if arrow.is_some() { 440.0 } else { 512.0 };
+        text_style(&mut g, 800, 104.0, TextAlign::Center);
+        g.fill_text(title, x, y + 92.0, None);
+        text_style(&mut g, 700, 62.0, TextAlign::Center);
+        g.fill_text(sub, x, y + 192.0, None);
+        let Some(turn) = arrow else { continue };
+        g.save();
+        g.translate(910.0, y + 128.0);
+        g.rotate(turn);
+        g.begin_path();
+        g.move_to(0.0, -88.0);
+        for [x, y] in [
+            [54.0, -26.0],
+            [18.0, -26.0],
+            [18.0, 88.0],
+            [-18.0, 88.0],
+            [-18.0, -26.0],
+            [-54.0, -26.0],
+        ] {
+            g.line_to(x, y);
+        }
+        g.close_path();
+        g.fill();
+        g.restore();
+    }
+    finish("roadsigns", g, false, 8)
+}
+
 /// The 50 / 100 / 150 m braking boards.
 pub fn brake_boards() -> Texture {
     let h = 192.0;

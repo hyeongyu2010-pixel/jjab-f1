@@ -3,6 +3,7 @@
 //! the way `cleanProfile` and `cleanCfg` in `net.js` do.
 
 use f1_core::circuits::circuit;
+use f1_core::city::street::ROAM;
 use f1_core::people::Face;
 use f1_core::snapshot::{unpack_cars, NetConfig, NetProfile, RopeRec, Snapshot, CAR_BYTES};
 use f1_core::vehicles::{SpecPatch, TyreId, VehicleId};
@@ -249,15 +250,17 @@ impl RoomCfg {
     pub fn clean(&self) -> Self {
         let pick =
             |v: &str, all: &[&str], or: &str| if all.contains(&v) { v } else { or }.to_string();
+        // The free-roam city has no race and, online, no other traffic.
+        let roam = self.track == ROAM;
         Self {
             track: if circuit(&self.track).is_some() {
                 self.track.clone()
             } else {
                 "spa".into()
             },
-            free: self.free,
+            free: self.free || roam,
             laps: self.laps.clamp(1, 30),
-            ai: self.ai.min(12),
+            ai: if roam { 0 } else { self.ai.min(12) },
             skill: num(self.skill, 0.85, 1.05, 0.97),
             klass: pick(
                 &self.klass,
@@ -268,7 +271,7 @@ impl RoomCfg {
             god: self.god,
             tun: self.tun,
             tyre_sim: self.tyre_sim,
-            warmup: self.warmup && !self.free,
+            warmup: self.warmup && !self.free && !roam,
             weather: match WeatherKind::from_key(&self.weather) {
                 Some(w) if matches!(self.track.as_str(), "canyon" | "forest") => w.key(),
                 _ => "clear",

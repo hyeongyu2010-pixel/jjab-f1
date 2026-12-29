@@ -3,8 +3,10 @@
 
 use std::f64::consts::PI;
 
+use f1_core::city::strip::StripKind;
+use f1_core::city::Spot;
 use f1_core::jsmath;
-use f1_core::track::{hash, surf};
+use f1_core::track::{hash, surf, Track};
 use f1_gen::geom::{merge, DVec3, Geo};
 
 use crate::builder::*;
@@ -37,6 +39,16 @@ fn leaning(mut g: Geo, angle: f64, x: f64, y: f64) -> Geo {
     g.rotate_z(angle);
     g.translate(x, y, 0.0);
     g
+}
+
+fn on_deck(t: &Track, i: usize) -> bool {
+    let Some(city) = &t.city else {
+        return false;
+    };
+    let (x, y, z) = (f64::from(t.px[i]), f64::from(t.py[i]), f64::from(t.pz[i]));
+    let deck = matches!(city.ground(x, z, y).spot, Spot::Strip(k)
+        if city.strips[k].kind == StripKind::Deck);
+    deck && y - city.street_level(x, z).h > 1.0
 }
 
 pub fn barriers(b: &mut Builder) {
@@ -97,6 +109,10 @@ pub fn barriers(b: &mut Builder) {
                 d.min(n - d) as f64 * t.ds < 60.0
             });
             if main && sg == t.pit.side && s > t.pit.a && s < t.pit.b {
+                continue;
+            }
+            // The city's elevated road has its own open railing.
+            if (0..=m).step_by(4).all(|q| on_deck(t, (a + q) % n)) {
                 continue;
             }
             let stand = g

@@ -212,6 +212,10 @@ impl World {
         let seed = (w.rng.clone().next_f64() * 4_294_967_295.0) as u32;
         w.set_weather(seed);
         w.populate();
+        if w.track.roam {
+            w.park_players();
+            w.park_spares();
+        }
         w.settle();
         if w.track.roam {
             w.start_traffic();

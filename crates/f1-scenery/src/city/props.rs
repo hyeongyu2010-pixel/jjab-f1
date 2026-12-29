@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use f1_core::city::plan::{COLS, PROMENADE};
+use f1_core::city::strip::StripKind;
 use f1_core::city::{heading, warp, Zone, CURB};
-use f1_core::jsmath::{cos, sin, Lcg};
+use f1_core::jsmath::{atan2, cos, sin, Lcg};
 use f1_gen::geom::{merge, v3, Geo};
 use f1_gen::paint::Canvas;
 use glam::{DMat4, DVec3};
@@ -133,13 +134,18 @@ fn palm(near: bool) -> Geo {
                 1,
                 true,
             ),
-            0.16 * y * y * 4.0,
+            0.0,
             h * (y + 0.5 / n),
             0.0,
         )
     }))
     .to_non_indexed();
     pos.extend_from_slice(trunk.positions());
+    // 위로 갈수록 휜다
+    for p in pos.chunks_mut(3) {
+        let t = p[1] / h as f32;
+        p[0] += 0.4 * t * t;
+    }
     nrm.extend_from_slice(&trunk.attr("normal").expect("normal").data);
     uv.resize(trunk.count() * 2, 0.0);
     f.resize(trunk.count(), 0.0);
@@ -276,6 +282,21 @@ pub(super) fn props(b: &mut Builder, s: &Site) {
             }
         }
         inside(s, &mut o, &mut rng, k, dens);
+    }
+    // 고가도로의 가로등
+    for t in s.city.strips.iter().filter(|t| t.kind == StripKind::Deck) {
+        let (mut next, mut left) = (12.0, true);
+        for i in 0..t.len() {
+            if t.s[i] < next {
+                continue;
+            }
+            next += 30.0;
+            left = !left;
+            let d = (t.half + 0.2) * if left { 1.0 } else { -1.0 };
+            let (p, c) = (t.side(i, d), t.p[i]);
+            let yaw = atan2(p[0] - c[0], p[2] - c[2]);
+            o.lamps.add(v3(p[0], p[1], p[2]), yaw, 1.0, [0.0; 4]);
+        }
     }
     // 해안 야자수 두 줄
     let (u0, u1) = (COLS[0].at + 20.0, COLS[COLS.len() - 1].at - 20.0);

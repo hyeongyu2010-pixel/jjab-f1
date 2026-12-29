@@ -106,16 +106,16 @@ fn atlas() -> Texture {
 }
 
 /// 벽에 붙는 판. `a`에서 `b`로 벽을 보고 왼쪽부터.
-struct Board {
-    a: [f64; 2],
-    b: [f64; 2],
-    y0: f64,
-    y1: f64,
+pub(super) struct Board {
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    pub y0: f64,
+    pub y1: f64,
     /// `[u0, v0, u1, v1]`
-    uv: [f64; 4],
+    pub uv: [f64; 4],
 }
 
-fn board(m: &mut Mesh, q: &Board, thick: f64) {
+pub(super) fn board(m: &mut Mesh, q: &Board, thick: f64) {
     let (dx, dz) = (q.b[0] - q.a[0], q.b[1] - q.a[1]);
     let l = hypot(dx, dz);
     // 왼쪽에서 오른쪽으로 볼 때 앞쪽

@@ -331,11 +331,7 @@ impl Menu {
             ("도시", TrackGroup::City),
             ("오프로드", TrackGroup::OffRoad),
         ] {
-            let list: Vec<&TrackInfo> = tracks
-                .iter()
-                // Free roaming is not finished: --auto only for now.
-                .filter(|t| t.group() == group && t.id != ROAM)
-                .collect();
+            let list: Vec<&TrackInfo> = tracks.iter().filter(|t| t.group() == group).collect();
             if list.is_empty() {
                 continue;
             }
