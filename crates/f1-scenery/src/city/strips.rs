@@ -59,7 +59,7 @@ pub(super) fn strips(b: &mut Builder, s: &Site) {
     });
     lined.flush(b, "lining", lining, BOTH);
     let mut frames = Vec::new();
-    for t in &s.city.strips {
+    for t in s.city.strips.iter().take(2) {
         guide_signs(&mut boards, &mut frames, t, s);
     }
     let tex = b.tex(canvas::road_signs());
@@ -101,6 +101,7 @@ pub(super) fn strips(b: &mut Builder, s: &Site) {
 }
 
 fn surface(l: &mut Layer, t: &Strip, drop: f64) {
+    let paint = if t.one_way { kind::ONE_WAY } else { kind::DECK };
     for k in 0..t.len() - 1 {
         let at = |i: usize, d: f64| {
             let p = t.side(i, d);
@@ -113,7 +114,7 @@ fn surface(l: &mut Layer, t: &Strip, drop: f64) {
                     -t.slope[i] * t.t[i][1] / q,
                 ],
                 x: Extra {
-                    a: [-d as f32, t.s[i] as f32, t.half as f32, kind::DECK],
+                    a: [-d as f32, t.s[i] as f32, t.half as f32, paint],
                     ..Default::default()
                 },
                 ..P::default()

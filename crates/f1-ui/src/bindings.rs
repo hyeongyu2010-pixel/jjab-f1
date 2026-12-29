@@ -167,7 +167,7 @@ actions! {
         reset "트랙으로 복귀" Both ["KeyR", ""] b(10);
         tow "견인차 부르기" Both ["KeyG", ""] b(12);
         repair "제자리 수리" Drive ["KeyU", ""] b(8);
-        again "새 차로 다시 시작 (고장 났을 때)" Both ["KeyN", ""] None;
+        again "새 차로 다시 시작 · 도시: 구매, 도색, 차고" Both ["KeyN", ""] None;
         chat "입력창 열기" Both ["KeyT", "Enter"] None;
         hud "화면 정보 숨기기" Both ["F2", ""] None;
         pause "일시정지" Both ["Escape", "KeyP"] b(7);

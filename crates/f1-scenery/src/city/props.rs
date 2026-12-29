@@ -346,6 +346,12 @@ pub(super) fn props(b: &mut Builder, s: &Site) {
             1.5,
         );
     }
+    super::landmarks::woods(
+        s,
+        dens,
+        |set, p, size, q| set.add(p, q * 40.0, size, tree_param(p.x, p.z, q)),
+        &mut o.trees,
+    );
     stand_all(b, o);
     containers(b, s, &mut rng);
     if s.race.is_none() {

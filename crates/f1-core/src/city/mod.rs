@@ -4,9 +4,11 @@
 //! 같은 도시가 나온다.
 
 pub mod crowd;
+pub mod furniture;
 pub mod grid;
 pub mod kerb;
 pub mod lots;
+pub mod outer;
 pub mod plan;
 pub mod roads;
 mod solid;
@@ -60,6 +62,14 @@ pub fn heading(u: f64, v: f64) -> f64 {
     crate::jsmath::atan2(b[1] - a[1], b[0] - a[0])
 }
 
+/// 수로에 잠긴 정도 (0..1).
+fn channel(x: f64, z: f64) -> f64 {
+    let [u, v] = unwarp(x, z);
+    let [c, half, end] = outer::CHANNEL;
+    let q = hypot((u - c) / half, ((end + half - v) / half).max(0.0));
+    1.0 - smooth(0.8, 1.0, q)
+}
+
 /// 땅 높이와 기울기 `(h, dh/dx, dh/dz)`. `v`는 이 자리의 격자 좌표.
 pub fn land(x: f64, z: f64, v: f64) -> [f64; 3] {
     // 바다에서 내륙으로 완만하게 오른다
@@ -67,8 +77,20 @@ pub fn land(x: f64, z: f64, v: f64) -> [f64; 3] {
     let r = hypot(q, 60.0);
     let (a, b) = (0.012, 5.0);
     let mut h = 3.2 + a * (q + r) + b * sin(x / 460.0 + 1.0) * smooth(300.0, -700.0, z);
-    let hx = b / 460.0 * cos(x / 460.0 + 1.0) * smooth(300.0, -700.0, z);
+    let mut hx = b / 460.0 * cos(x / 460.0 + 1.0) * smooth(300.0, -700.0, z);
     let mut hz = a * (-0.5 - 0.5 * q / r);
+    if x > 1480.0 && x < 1760.0 && v > -260.0 {
+        // 북항 수로
+        let q = channel(x, z);
+        if q > 0.0 {
+            let e = 0.5;
+            let (qx, qz) = ((channel(x + e, z) - q) / e, (channel(x, z + e) - q) / e);
+            let bed = -3.4;
+            hx = hx * (1.0 - q) + (bed - h) * qx;
+            hz = hz * (1.0 - q) + (bed - h) * qz;
+            h += (bed - h) * q;
+        }
+    }
     if v > PROMENADE {
         // 백사장
         let t = smooth(PROMENADE, SHORE + 40.0, v);
@@ -79,6 +101,9 @@ pub fn land(x: f64, z: f64, v: f64) -> [f64; 3] {
     }
     [h, hx, hz]
 }
+
+/// 땅에 놓인 바깥 길과 그 땅의 높이 차이는 이보다 작다.
+pub const ON_GRADE: f64 = 0.4;
 
 /// 블록: 연석 안쪽의 `(u, v)` 사각형.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -158,6 +183,10 @@ pub struct City {
     /// 칸마다 블록 번호 (`COLS - 1` x `ROWS`; 마지막 줄은 해안 산책로).
     cells: Vec<u16>,
     pub strips: Vec<Strip>,
+    /// 도심 바깥 길의 차로. 자유 주행에만 있다.
+    pub outer: outer::Outer,
+    /// 거리의 살림. 자유 주행에만 있다.
+    pub furniture: Vec<furniture::Item>,
     /// `(층 도로, 조각)`.
     segs: Vec<(u16, u32)>,
     seg_grid: Grid,
@@ -216,6 +245,8 @@ impl City {
             blocks,
             cells,
             strips: vec![skyway(), tunnel()],
+            outer: outer::Outer::default(),
+            furniture: Vec::new(),
             segs: Vec::new(),
             seg_grid: Grid::default(),
             buildings: Vec::new(),
@@ -232,6 +263,11 @@ impl City {
             panes: Vec::new(),
             pads: Vec::new(),
         };
+        if open {
+            let (strips, outer) = outer::build(c.strips.len());
+            c.strips.extend(strips);
+            c.outer = outer;
+        }
         c.index_strips();
         c.open_walls();
         c.buildings = lots::fill(&c);
@@ -260,6 +296,17 @@ impl City {
                     y1: b.y + b.h,
                 });
             }
+        }
+        if open {
+            let stops = kerb::Kerb::new(&c).stops;
+            c.furniture = furniture::place(&c, &stops);
+            let (mut walls, mut posts) = (Vec::new(), Vec::new());
+            for q in &c.furniture {
+                q.solids(&mut walls, &mut posts);
+            }
+            furniture::landmarks(&c, &mut posts);
+            c.walls.extend(walls);
+            c.posts.extend(posts);
         }
         c.wall_grid = Grid::new(
             16.0,
@@ -405,6 +452,12 @@ impl City {
                 if p[1] - ground < LOW + 1.0 || !self.pillar_fits(u, v) {
                     continue;
                 }
+                let on_road = self
+                    .strips_at(p[0], p[2], 2.5)
+                    .any(|(_, on)| on.h < p[1] - 2.0);
+                if on_road {
+                    continue;
+                }
                 next = s.s[k] + 32.0;
                 let t = s.t[k];
                 out.push([p[0], p[1], p[2], crate::jsmath::atan2(t[0], t[1])]);
@@ -488,6 +541,7 @@ impl City {
         let mut low: Option<Ground> = None;
         let mut best: Option<Ground> = None;
         let mut open = false;
+        let mut level = f64::INFINITY;
         let mut take = |g: Ground| {
             if g.h <= y + STEP_UP && best.is_none_or(|b| g.h > b.h) {
                 best = Some(g);
@@ -500,6 +554,9 @@ impl City {
             let s = &self.strips[i];
             open |= s.kind == StripKind::Cut && !s.roof[on.seg];
             let e = on.d.abs() - s.half;
+            if i >= 2 {
+                level = on.h;
+            }
             take(Ground {
                 h: on.h,
                 dx: on.slope * on.t[0],
@@ -516,7 +573,10 @@ impl City {
                     (g.h, g.dx, g.dz, g.surf) = (h, dx, dz, surf::ROAD);
                 }
             }
-            take(g);
+            // 들판에 놓인 길은 옆으로 기운 땅에 묻히지 않는다
+            if (g.h - level).abs() > ON_GRADE {
+                take(g);
+            }
             if let Some(h) = self.deck(x, z) {
                 take(Ground {
                     h,

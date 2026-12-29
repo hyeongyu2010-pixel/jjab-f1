@@ -100,6 +100,8 @@ pub(crate) enum Dialog {
     },
     /// The city's paint shop: the car's paint as it came in and now.
     Spray(Spray),
+    /// The cars bought in the city, to call one of them.
+    Garage(Vec<VehicleId>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -165,6 +167,34 @@ impl Menu {
             paint,
             fresh: false,
         }));
+    }
+
+    pub fn open_garage(&mut self, cars: Vec<VehicleId>) {
+        self.dialogs.clear();
+        self.open(Dialog::Garage(cars));
+    }
+
+    fn garage(
+        &mut self,
+        g: &mut Gui,
+        p: &mut Painter,
+        ctx: &mut MenuCtx,
+        c: &mut Col,
+        cars: &[VehicleId],
+    ) -> Id {
+        self.heading(g, p, ctx, c, "내 차고", true);
+        if self.dialogs.is_empty() {
+            return id("dlgClose");
+        }
+        c.note(p, "고른 차를 가까운 길가로 부릅니다.");
+        for (i, &car) in cars.iter().enumerate() {
+            let name = car_name(ctx.settings, car);
+            if Self::menu_button(g, p, c, &format!("garage{i}"), &name, Kind::Soft) {
+                self.close_all();
+                ctx.actions.push(MenuAction::CallCar(car));
+            }
+        }
+        id("garage0")
     }
 
     fn spray(
@@ -342,6 +372,7 @@ impl Menu {
             Dialog::Results(r) => self.results(g, p, ctx, &mut c, &r),
             Dialog::Cheat => self.cheat(g, p, ctx, &mut c),
             Dialog::Spray(q) => self.spray(g, p, ctx, &mut c, q),
+            Dialog::Garage(cars) => self.garage(g, p, ctx, &mut c, &cars),
             Dialog::Records { track, car } => self.records(g, p, ctx, &mut c, track, car),
         };
         let bottom = c.y + 22.;

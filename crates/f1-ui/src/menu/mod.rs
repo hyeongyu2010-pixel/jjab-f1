@@ -153,6 +153,8 @@ pub enum MenuAction {
     PaintTry(Option<Paint>),
     /// Pay for the second paint; the first one stays if that fails.
     PaintBuy(Option<Paint>, Option<Paint>),
+    /// Have this car of one's own brought to the player in the city.
+    CallCar(VehicleId),
 }
 
 pub struct MenuCtx<'a> {

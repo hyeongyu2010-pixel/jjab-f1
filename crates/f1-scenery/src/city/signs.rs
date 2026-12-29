@@ -1,11 +1,11 @@
 //! 상가 간판. 이름은 모두 지어낸 것이다.
 
+use f1_core::city::furniture::fronts;
 use f1_core::city::{Style, CURB};
 use f1_core::jsmath::hypot;
 use f1_core::track::hash;
 use f1_gen::paint::{Canvas, TextAlign, TextBaseline};
 
-use super::facade::fronts;
 use super::{shopfront, Layer, Site, P};
 use crate::builder::*;
 use crate::canvas::finish;

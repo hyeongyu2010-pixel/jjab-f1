@@ -4,6 +4,7 @@ mod events;
 pub mod state;
 
 use crate::paint::*;
+use f1_core::city::outer::CHANNEL;
 use f1_core::city::plan::{PROMENADE, SHORE};
 use f1_core::city::{city, warp, Zone};
 use f1_core::track::Track;
@@ -98,9 +99,11 @@ fn city_land() -> Vec<(Vec<Vec2>, Color)> {
         }
         out
     };
+    let [mid, half, end] = CHANNEL;
     let mut out = vec![
         (area(-4000., PROMENADE, 4000., SHORE), rgb(0xb7a883)),
         (area(-4000., SHORE, 4000., 4000.), rgb(0x2f5f78)),
+        (area(mid - half, end, mid + half, SHORE), rgb(0x2f5f78)),
     ];
     for b in &city().blocks {
         let c = match b.zone {

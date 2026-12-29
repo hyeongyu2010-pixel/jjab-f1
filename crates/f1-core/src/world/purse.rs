@@ -53,7 +53,6 @@ pub struct Purse {
     /// 한 번 더 누르면 살 차와 남은 시간.
     pub offer: Option<(usize, f64)>,
     alarm: f64,
-    next: usize,
     wait: f64,
 }
 
@@ -63,7 +62,7 @@ pub enum Deal {
     /// 살 수 있는 차의 `id`.
     Buy(usize),
     Paint,
-    /// 차고의 다음 차를 부른다.
+    /// 차고에서 차를 골라 부른다.
     Call,
 }
 
@@ -105,7 +104,6 @@ impl World {
             shut: 0.0,
             offer: None,
             alarm: 0.0,
-            next: 0,
             wait: 0.0,
         }));
     }
@@ -158,28 +156,23 @@ impl World {
         (!purse.garage.is_empty() && self.wanted() == 0).then_some(Deal::Call)
     }
 
-    /// 사거나 부른다. 도색이면 창을 열 차례라 `true`.
-    pub fn deal(&mut self, n: usize) -> bool {
-        let Some(deal) = self.deal_near(n) else {
-            return false;
-        };
+    /// 산다. 창을 열 차례면 그 거래를 돌려준다.
+    pub fn deal(&mut self, n: usize) -> Option<Deal> {
+        let deal = self.deal_near(n)?;
         let sw = std::mem::replace(&mut self.sw, n);
         let open = match deal {
             Deal::Buy(id) => {
                 self.buy(id);
-                false
+                None
             }
             Deal::Paint => {
                 let refused = self.spray_refused();
                 if let Some(why) = refused {
                     self.emit(EventKind::Refused { why });
                 }
-                refused.is_none()
+                refused.is_none().then_some(deal)
             }
-            Deal::Call => {
-                self.call_own(n);
-                false
-            }
+            Deal::Call => Some(deal),
         };
         self.sw = sw;
         open
@@ -269,7 +262,11 @@ impl World {
         true
     }
 
-    fn call_own(&mut self, n: usize) {
+    /// 차고의 `kind`를 가까운 길에 세운다.
+    pub fn call_own(&mut self, n: usize, kind: VehicleId) {
+        if self.deal_near(n) != Some(Deal::Call) {
+            return;
+        }
         let Some(mut t) = self.purse.take() else {
             return;
         };
@@ -283,17 +280,13 @@ impl World {
             }
         };
         if t.wait <= 0.0 {
-            for k in 0..t.garage.len() {
-                let (kind, id) = t.garage[(t.next + k) % t.garage.len()];
-                let Some(i) = self.index_of(id).filter(|_| !self.own(id)) else {
-                    continue;
-                };
-                if self.deliver(i, me, 9.0) {
-                    t.next = (t.next + k + 1) % t.garage.len();
-                    t.wait = 2.0;
-                    self.emit(EventKind::Called { kind });
-                    break;
-                }
+            let id = t.garage.iter().find(|g| g.0 == kind).map(|g| g.1);
+            let i = id
+                .filter(|&id| !self.own(id))
+                .and_then(|id| self.index_of(id));
+            if i.is_some_and(|i| self.deliver(i, me, 9.0)) {
+                t.wait = 2.0;
+                self.emit(EventKind::Called { kind });
             }
         }
         self.purse = Some(t);

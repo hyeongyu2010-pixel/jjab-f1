@@ -1,14 +1,14 @@
 //! 거리의 살림: 버스 정류장, 화분, 소화전, 쓰레기통, 입간판, 노천 탁자, 주차 칸, 옥상 광고판.
 
+use f1_core::city::furniture::fronts;
 use f1_core::city::kerb::kerb;
-use f1_core::city::{heading, Style, Zone};
+use f1_core::city::Style;
 use f1_core::jsmath::{atan2, hypot, Lcg};
 use f1_core::track::hash;
 use f1_gen::geom::{merge, v3, Geo};
 use f1_gen::paint::{Canvas, TextAlign, TextBaseline};
 
-use super::facade::fronts;
-use super::props::{part, stand, Set};
+use super::props::{part, Set};
 use super::signs::{board, Board};
 use super::{Layer, Site};
 use crate::builder::*;
@@ -297,67 +297,12 @@ pub(super) fn street(b: &mut Builder, s: &Site) {
         return;
     }
     let mut sets: [Set; 8] = Default::default();
-    let mut rng = Lcg(0x57ee7);
-    let k = kerb();
-    for q in &k.stops {
-        // 등받이가 보행로 쪽으로 가게 연석에 붙인다
-        let n = [-q.f[1], q.f[0]];
-        let p = v3(q.p[0] - n[0] * 1.35, q.p[1], q.p[2] - n[1] * 1.35);
-        sets[0].add(p, atan2(n[0], n[1]), 1.0, [0.0; 4]);
+    for q in &s.city.furniture {
+        sets[q.kind as usize].add(v3(q.p[0], q.p[1], q.p[2]), q.yaw, 1.0, [0.0; 4]);
     }
-    let by_stop = |x: f64, z: f64| k.stops.iter().any(|q| hypot(q.p[0] - x, q.p[2] - z) < 6.5);
-    for c in &s.city.blocks {
-        let busy = matches!(c.zone, Zone::Tower | Zone::Shops | Zone::Plaza);
-        if !busy && !matches!(c.zone, Zone::Houses | Zone::Flats | Zone::Park) {
-            continue;
-        }
-        let sides = [
-            (true, c.v0, 1.0, c.u0, c.u1, 0.0),
-            (true, c.v1, -1.0, c.u0, c.u1, std::f64::consts::PI),
-            (false, c.u0, 1.0, c.v0, c.v1, std::f64::consts::FRAC_PI_2),
-            (false, c.u1, -1.0, c.v0, c.v1, -std::f64::consts::FRAC_PI_2),
-        ];
-        for (along, edge, into, a, e, turn) in sides {
-            let mut t = a + 14.5 + 5.0 * rng.next_f64();
-            while t < e - 14.0 {
-                let r = rng.next_f64();
-                let set = if busy {
-                    match r {
-                        r if r < 0.34 => 1,
-                        r if r < 0.46 => 3,
-                        r if r < 0.54 => 2,
-                        r if r < 0.64 => 4,
-                        r if r < 0.8 => 7,
-                        _ => 0,
-                    }
-                } else {
-                    match r {
-                        r if r < 0.12 => 3,
-                        r if r < 0.22 => 2,
-                        r if r < 0.32 => 4,
-                        r if r < 0.44 => 1,
-                        r if r < 0.52 => 7,
-                        _ => 0,
-                    }
-                };
-                let [u, v] = if along {
-                    [t, edge + into * 0.72]
-                } else {
-                    [edge + into * 0.72, t]
-                };
-                t += 6.0 + 7.0 * rng.next_f64();
-                let [x, z] = f1_core::city::warp(u, v);
-                if set == 0 || by_stop(x, z) {
-                    continue;
-                }
-                let yaw = turn - heading(u, v) + if set == 7 { 1.2 } else { 0.0 };
-                stand(s, &mut sets[set], u, v, yaw, 1.0, [0.0; 4], 0.3);
-            }
-        }
-    }
-    by_shops(s, &mut sets);
     let far = b.q.far;
     let vc = b.shared.vc;
+    // `Thing`의 순서
     let kinds: [(&'static str, Geo, f64); 8] = [
         ("bus shelters", shelter(), 420.0),
         ("planters", planter(), 150.0),
@@ -378,40 +323,6 @@ pub(super) fn street(b: &mut Builder, s: &Site) {
     }
     bays(b, s);
     billboards(b, s);
-}
-
-/// 가게 앞의 입간판과 탁자.
-fn by_shops(s: &Site, sets: &mut [Set; 8]) {
-    for q in &s.city.buildings {
-        if !matches!(q.style, Style::Shop | Style::Podium) {
-            continue;
-        }
-        for i in 0..4 {
-            if !fronts(q, i) {
-                continue;
-            }
-            let (a, e) = (q.k[(i + 1) % 4], q.k[i]);
-            let (dx, dz) = (e[0] - a[0], e[1] - a[1]);
-            let w = hypot(dx, dz);
-            let n = [-dz / w, dx / w];
-            let count = (w / 11.0) as usize;
-            for k in 0..count {
-                let r = |j: usize| hash(f64::from(q.seed & 0xffff) + (i * 41 + k * 11 + j) as f64);
-                let f = (k as f64 + 0.2 + 0.6 * r(0)) / count as f64;
-                let (set, d) = if r(1) < 0.3 {
-                    (5, 0.62)
-                } else if r(1) < 0.5 {
-                    (6, 0.98)
-                } else {
-                    continue;
-                };
-                let (x, z) = (a[0] + dx * f + n[0] * d, a[1] + dz * f + n[1] * d);
-                let [u, v] = f1_core::city::unwarp(x, z);
-                let yaw = atan2(-dz, dx) + 0.3 * (r(2) - 0.5);
-                stand(s, &mut sets[set], u, v, yaw, 1.0, [0.0; 4], 0.4);
-            }
-        }
-    }
 }
 
 /// 길가 주차 칸의 흰 선.

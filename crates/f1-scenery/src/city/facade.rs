@@ -1,5 +1,6 @@
 //! 건물: 벽은 셰이더가 창과 층을 그리는 사각형이다.
 
+use f1_core::city::furniture::fronts;
 use f1_core::city::{Building, Style, CURB};
 use f1_core::jsmath::{cos, sin};
 use f1_core::track::hash;
@@ -53,11 +54,6 @@ fn code(s: Style) -> f32 {
         Style::Dome => 7.0,
         Style::Kiosk => 8.0,
     }
-}
-
-/// 벽 `i`(꼭짓점 `i`에서 `i + 1`까지)가 길에 닿았는지.
-pub(super) fn fronts(b: &Building, i: usize) -> bool {
-    b.front[[2, 1, 3, 0][i]]
 }
 
 pub(super) fn buildings(b: &mut Builder, s: &Site) {

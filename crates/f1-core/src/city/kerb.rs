@@ -57,7 +57,7 @@ pub fn kerb() -> Arc<Kerb> {
 const BAY: f64 = 6.4;
 
 impl Kerb {
-    fn new(c: &City) -> Kerb {
+    pub(super) fn new(c: &City) -> Kerb {
         let mut k = Kerb::default();
         for j in 0..ROWS.len() {
             for i in 0..COLS.len() {

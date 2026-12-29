@@ -18,6 +18,8 @@ pub struct Strip {
     pub name: &'static str,
     pub kind: StripKind,
     pub half: f64,
+    /// 점이 늘어선 쪽으로만 달리는 길.
+    pub one_way: bool,
     pub p: Vec<[f64; 3]>,
     /// 진행 방향 (x, z).
     pub t: Vec<[f64; 2]>,
@@ -60,6 +62,7 @@ impl Strip {
             name,
             kind,
             half,
+            one_way: false,
             t,
             slope,
             s,

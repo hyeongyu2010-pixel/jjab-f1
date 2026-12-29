@@ -52,7 +52,12 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         var yellow = 0.0;
         // worn wheel tracks and repairs
         c *= 1.0 - 0.10 * smoothstep(0.55, 0.75, textureSampleGrad(t0, s0, w * 0.009, gx * 0.009, gy * 0.009).a);
-        if kind > 6.5 {
+        if kind > 7.5 {
+            // one-way: d is measured to the right
+            yellow = band(-d, half_w - 0.55, half_w - 0.4, fd);
+            paint = band(d, half_w - 0.55, half_w - 0.4, fd);
+            if half_w > 4.0 { paint += band(q, -0.01, 0.075, fd) * dash(sa, 5.0, 13.0, fs); }
+        } else if kind > 6.5 {
             yellow = band(q, 0.12, 0.26, fd);
             paint = band(q, 4.4, 4.55, fd) * dash(sa, 5.0, 13.0, fs) + band(q, half_w - 0.75, half_w - 0.6, fd);
         } else {

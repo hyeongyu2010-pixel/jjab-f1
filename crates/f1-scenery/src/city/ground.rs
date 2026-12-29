@@ -2,8 +2,9 @@
 
 use std::f64::consts::FRAC_PI_2;
 
+use f1_core::city::outer::CHANNEL;
 use f1_core::city::plan::{COLS, PROMENADE, ROWS, SHORE, TUNNEL, TUNNEL_HALF, TUNNEL_ROOF};
-use f1_core::city::{warp, Block, Zone, CORNER, CURB};
+use f1_core::city::{warp, Block, Zone, CORNER, CURB, ON_GRADE};
 use f1_core::jsmath::{cos, sin};
 
 use super::{Layer, Site, P};
@@ -20,6 +21,7 @@ pub(super) mod kind {
     pub const PLAZA: f32 = 5.0;
     pub const SAND: f32 = 6.0;
     pub const DECK: f32 = 7.0;
+    pub const ONE_WAY: f32 = 8.0;
 }
 
 pub(super) fn material(b: &mut Builder) -> MaterialId {
@@ -71,6 +73,51 @@ impl Ground<'_, '_> {
                     .map(|[u, v]| self.point(u, v, up, x(u, v)));
                 let (cx, cz) = (q[0].p[0], q[0].p[2]);
                 self.layer.at(cx, cz).quad(q);
+            }
+        }
+    }
+
+    /// 땅에 놓인 길이 지나는 자리인지.
+    fn under(&self, x: f64, z: f64, pad: f64) -> bool {
+        self.s.race.is_none() && {
+            let h = self.s.city.street_level(x, z).h;
+            let mut on = self.s.city.strips_at(x, z, pad);
+            on.any(|q| q.0 >= 2 && (q.1.h - h).abs() < ON_GRADE)
+        }
+    }
+
+    /// 들판. 길이 지나는 칸은 잘게 나누고 길 밑을 낮춘다.
+    fn field(&mut self, us: &[f64], vs: &[f64]) {
+        let grass = |_, _| Extra {
+            a: [0.0, 0.0, 0.0, kind::GRASS],
+            ..Default::default()
+        };
+        for v in vs.windows(2) {
+            for u in us.windows(2) {
+                let (fu, fv) = (cuts(u[0], u[1], 5.0), cuts(v[0], v[1], 5.0));
+                let low: Vec<Vec<bool>> = fv
+                    .iter()
+                    .map(|&v| {
+                        let at = |&u: &f64| {
+                            let [x, z] = warp(u, v);
+                            self.under(x, z, -0.3)
+                        };
+                        fu.iter().map(at).collect()
+                    })
+                    .collect();
+                if !low.iter().flatten().any(|&q| q) {
+                    self.patch(u, v, 0.0, grass);
+                    continue;
+                }
+                for j in 0..fv.len() - 1 {
+                    for i in 0..fu.len() - 1 {
+                        let q = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)].map(|(i, j)| {
+                            let down = if low[j][i] { -0.35 } else { 0.0 };
+                            self.point(fu[i], fv[j], down, grass(0.0, 0.0))
+                        });
+                        self.layer.at(q[0].p[0], q[0].p[2]).quad(q);
+                    }
+                }
             }
         }
     }
@@ -335,28 +382,24 @@ pub(super) fn ground(b: &mut Builder, s: &Site) {
         a: [0.0, 0.0, 0.0, kind::SAND],
         ..Default::default()
     };
-    let us = cuts(-2600.0, 2600.0, 24.0);
+    // 수로의 둑은 잘게 나눈다
+    let [cu, half, end] = CHANNEL;
+    let (c0, c1) = (cu - half - 6.0, cu + half + 6.0);
+    let mut us = cuts(-2600.0, c0, 24.0);
+    us.extend(&cuts(c0, c1, 3.0)[1..]);
+    us.extend(&cuts(c1, 2600.0, 24.0)[1..]);
     g.patch(&us, &cuts(PROMENADE - 0.5, SHORE + 60.0, 6.0), 0.0, sand);
     // 도시 둘레의 들판
-    let grass = |_, _| Extra {
-        a: [0.0, 0.0, 0.0, kind::GRASS],
-        ..Default::default()
-    };
     let (u0, u1) = (COLS[0].at - COLS[0].half, last.at + last.half);
     let v0 = ROWS[0].at - ROWS[0].half;
-    g.patch(
-        &cuts(-2600.0, u0, 40.0),
-        &cuts(-2800.0, PROMENADE, 40.0),
-        0.0,
-        grass,
-    );
-    g.patch(
-        &cuts(u1, 2600.0, 40.0),
-        &cuts(-2800.0, PROMENADE, 40.0),
-        0.0,
-        grass,
-    );
-    g.patch(&cuts(u0, u1, 40.0), &cuts(-2800.0, v0, 40.0), 0.0, grass);
+    g.field(&cuts(-2600.0, u0, 40.0), &cuts(-2800.0, PROMENADE, 40.0));
+    let vs = cuts(-2800.0, PROMENADE, 40.0);
+    g.field(&cuts(u1, c0, 40.0), &vs);
+    g.field(&cuts(c1, 2600.0, 40.0), &vs);
+    let head = vs.partition_point(|&v| v < end - 6.0) - 1;
+    g.field(&cuts(c0, c1, 40.0), &vs[..=head]);
+    g.field(&cuts(c0, c1, 3.0), &cuts(vs[head], PROMENADE, 4.0));
+    g.field(&cuts(u0, u1, 40.0), &cuts(-2800.0, v0, 40.0));
 
     let m = material(b);
     g.layer.flush(b, "street", m, RECEIVE);

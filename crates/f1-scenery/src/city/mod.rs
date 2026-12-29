@@ -5,6 +5,7 @@
 mod bank;
 mod facade;
 mod ground;
+mod landmarks;
 mod props;
 mod shopfront;
 mod signs;
@@ -181,6 +182,7 @@ fn town(b: &mut Builder, city: &City, race: Option<(&Track, &Terrain)>) {
     signs::signs(b, &site);
     props::props(b, &site);
     street::street(b, &site);
+    landmarks::landmarks(b, &site);
     venues::venues(b, &site);
     tower::tower(b, &site);
     sky::surroundings(b, &site);

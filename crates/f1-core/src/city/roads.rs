@@ -5,6 +5,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use super::outer::End;
 use super::plan::{Line, COLS, PROMENADE, ROWS};
 use super::strip::{Strip, StripKind};
 use super::{warp, City, Spot, CURB};
@@ -14,6 +15,9 @@ use crate::jsmath::hypot;
 const STOP: f64 = 8.8;
 /// 점 간격.
 const STEP: f64 = 3.0;
+
+/// 바깥 길의 갈림점에 내어 주는 줄 수. 도심의 마지막 줄 다음부터 쓴다.
+const FORKS: usize = 8;
 
 /// 교차로 `(열, 행)`.
 pub type Node = [usize; 2];
@@ -129,6 +133,8 @@ pub struct Roads {
     /// 교차로마다 만나는 길의 수 (`COLS * 행 + 열`).
     arms: Vec<u8>,
     pub heads: Vec<Head>,
+    /// [`Roads::link`] 전에 붙인 바깥 차로의 수.
+    courses: usize,
     /// 지도에 그릴 거리.
     pub streets: Vec<Street>,
 }
@@ -181,7 +187,8 @@ pub fn roads() -> Arc<Roads> {
 impl Roads {
     fn new(c: &City) -> Roads {
         let mut r = Roads {
-            arms: vec![0; COLS.len() * ROWS.len()],
+            arms: vec![0; COLS.len() * (ROWS.len() + FORKS)],
+            courses: 0,
             ..Roads::default()
         };
         for j in 0..ROWS.len() {
@@ -195,11 +202,12 @@ impl Roads {
             }
         }
         for (k, s) in c.strips.iter().enumerate() {
-            if s.kind != StripKind::Rural {
+            if s.kind != StripKind::Rural && k < 2 {
                 r.strip(k, s);
             }
         }
         r.lanes.retain(|l| clear(c, &l.path));
+        r.outer(c);
         r.link(c);
         r.crossings();
         r.count();
@@ -329,25 +337,8 @@ impl Roads {
                 } else {
                     ((da + 2) % 4, db)
                 };
-                let edge = |n: Node, dir: usize| {
-                    // `dir`로 상자를 떠나거나 `dir` 쪽에서 들어온다
-                    let d = DIRS[dir];
-                    let (cu, cv) = (COLS[n[0]], ROWS[n[1]]);
-                    let [x, z] = warp(
-                        cu.at + d[0] * cu.half - d[1] * q,
-                        cv.at + d[1] * cv.half + d[0] * q,
-                    );
-                    [x, super::land(x, z, cv.at)[0], z]
-                };
-                pts.insert(0, edge(from, out));
-                // 닿을 때는 반대쪽 가장자리에서 같은 방향으로 들어온다
-                let d = DIRS[into];
-                let (cu, cv) = (COLS[to[0]], ROWS[to[1]]);
-                let [x, z] = warp(
-                    cu.at - d[0] * cu.half - d[1] * q,
-                    cv.at - d[1] * cv.half + d[0] * q,
-                );
-                pts.push([x, super::land(x, z, cv.at)[0], z]);
+                pts.insert(0, box_edge(from, out, true, q));
+                pts.push(box_edge(to, into, false, q));
                 self.lanes.push(Lane {
                     path: Path::new(&pts),
                     from,
@@ -363,10 +354,61 @@ impl Roads {
         }
     }
 
+    /// 도심 바깥의 차로.
+    fn outer(&mut self, c: &City) {
+        let fork = |k: usize| -> Node { [k % COLS.len(), ROWS.len() + k / COLS.len()] };
+        assert!(c.outer.forks <= COLS.len() * FORKS);
+        for s in &c.strips[2..] {
+            self.streets.push(Street {
+                pts: s
+                    .p
+                    .iter()
+                    .step_by(3)
+                    .chain(s.p.last())
+                    .map(|p| [p[0], p[2]])
+                    .collect(),
+                half: s.half,
+                strip: None,
+            });
+        }
+        for q in &c.outer.courses {
+            let mut pts = q.pts.clone();
+            let (from, out) = match q.from {
+                End::Fork(k) => (fork(k), 0),
+                End::Grid(n, d) => {
+                    pts[0] = box_edge(n, d, true, q.q);
+                    (n, d)
+                }
+            };
+            let (to, into) = match q.to {
+                End::Fork(k) => (fork(k), 0),
+                End::Grid(n, d) => {
+                    let last = pts.len() - 1;
+                    pts[last] = box_edge(n, (d + 2) % 4, false, q.q);
+                    (n, (d + 2) % 4)
+                }
+            };
+            self.lanes.push(Lane {
+                path: Path::new(&pts),
+                from,
+                to,
+                out,
+                into,
+                q: q.q,
+                limit: q.limit,
+                strip: Some(q.strip),
+                next: Vec::new(),
+            });
+        }
+        self.courses = c.outer.courses.len();
+    }
+
     /// 교차로 안의 길을 잇고, 막다른 차로를 버린다.
     fn link(&mut self, c: &City) {
         let mut links: Vec<Link> = Vec::new();
         let n = self.lanes.len();
+        let first = n - self.courses;
+        let grid = |n: Node| n[1] < ROWS.len();
         let join = |a: usize, b: usize, turn: Turn| -> Option<Link> {
             let (la, lb) = (&self.lanes[a], &self.lanes[b]);
             let path = bend(c, &la.path, &lb.path);
@@ -384,8 +426,23 @@ impl Roads {
                 cross: Vec::new(),
             })
         };
+        for &(a, b) in &c.outer.joins {
+            let (la, lb) = (&self.lanes[first + a], &self.lanes[first + b]);
+            links.push(Link {
+                path: bend(c, &la.path, &lb.path),
+                from: first + a,
+                to: first + b,
+                node: la.to,
+                turn: Turn::Straight,
+                limit: la.limit.min(lb.limit),
+                cross: Vec::new(),
+            });
+        }
         for a in 0..n {
             let la = &self.lanes[a];
+            if !grid(la.to) {
+                continue;
+            }
             // 같은 방향으로 이 교차로에 닿는 차로들
             let q_in: Vec<f64> = self
                 .lanes
@@ -433,6 +490,10 @@ impl Roads {
         // 짝이 없어 남은 차로는 가장 가까운 차로와 잇는다
         for k in 0..n {
             for back in [false, true] {
+                let l = &self.lanes[k];
+                if !grid(if back { l.from } else { l.to }) {
+                    continue;
+                }
                 if links.iter().any(|l| k == if back { l.to } else { l.from }) {
                     continue;
                 }
@@ -496,7 +557,7 @@ impl Roads {
     /// 교차로마다 서로 만나는 길을 찾는다. 같은 차로에서 갈라지는 길은 빼고.
     fn crossings(&mut self) {
         const NEAR: f64 = 2.5;
-        let mut nodes = vec![Vec::new(); COLS.len() * ROWS.len()];
+        let mut nodes = vec![Vec::new(); self.arms.len()];
         for (k, l) in self.links.iter().enumerate() {
             nodes[Self::key(l.node)].push(k);
         }
@@ -536,7 +597,7 @@ impl Roads {
 
     /// 신호등이 있는 교차로인지.
     pub fn signalled(&self, n: Node) -> bool {
-        self.arms[Self::key(n)] >= 3
+        n[1] < ROWS.len() && self.arms[Self::key(n)] >= 3
     }
 
     /// `dir`로 가는 차가 시각 `t`에 보는 신호. 시각만의 함수라 화면과 차가 늘 같다.
@@ -686,6 +747,18 @@ impl Roads {
         }
         (best.0, best.1)
     }
+}
+
+/// 교차로 상자의 가장자리에서 `dir`로 가는 차로 `q`의 자리. 떠나는 쪽이거나 닿는 쪽이다.
+fn box_edge(n: Node, dir: usize, leaves: bool, q: f64) -> [f64; 3] {
+    let d = DIRS[dir];
+    let (cu, cv) = (COLS[n[0]], ROWS[n[1]]);
+    let sg = if leaves { 1.0 } else { -1.0 };
+    let [x, z] = warp(
+        cu.at + sg * d[0] * cu.half - d[1] * q,
+        cv.at + sg * d[1] * cv.half + d[0] * q,
+    );
+    [x, super::land(x, z, cv.at)[0], z]
 }
 
 /// `n`에서 `axis` 방향으로 다음 교차로까지 거리가 있는지 (묶은 블록이면 없다).

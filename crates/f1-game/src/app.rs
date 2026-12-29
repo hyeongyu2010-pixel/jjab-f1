@@ -30,7 +30,7 @@ use f1_core::physics::{Car, STEP};
 use f1_core::track::Track;
 use f1_core::track_data::{game_raw, RawTrack};
 use f1_core::weather::WeatherKind;
-use f1_core::world::{EventKind, FlyStage, Phase, PlayerMode, RopeNotice, World};
+use f1_core::world::{Deal, EventKind, FlyStage, Phase, PlayerMode, RopeNotice, World};
 use f1_render as fr;
 use f1_render::glam::DVec3;
 use f1_render::{Quality, Renderer, Split, Vec2};
@@ -502,6 +502,11 @@ impl App {
                     }
                 }
             }
+            MenuAction::CallCar(kind) => {
+                if let State::Race(race) = &mut self.state {
+                    race.world.call_own(race.spray, *kind);
+                }
+            }
             MenuAction::PaintBuy(before, paint) => {
                 let State::Race(race) = &mut self.state else {
                     return;
@@ -571,8 +576,13 @@ impl App {
                             return true;
                         }
                     }
-                    Act::again if w.purse.is_some() => {
-                        if w.deal(n) {
+                    Act::again if w.purse.is_some() => match w.deal(n) {
+                        Some(Deal::Call) => {
+                            race.spray = n;
+                            let cars = w.purse.iter().flat_map(|p| p.garage.iter().map(|g| g.0));
+                            self.ui.menu.open_garage(cars.collect());
+                        }
+                        Some(_) => {
                             race.spray = n;
                             let look = car.and_then(|id| w.index_of(id));
                             if let Some(i) = look {
@@ -585,7 +595,8 @@ impl App {
                                 self.ui.menu.open_spray(kind, factory, paint);
                             }
                         }
-                    }
+                        None => {}
+                    },
                     Act::enter if w.players[n].tr.is_none() => {
                         if drive {
                             w.exit(false);

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use engine::net::MAX_PAYLOAD;
 
 /// Version of this protocol. Other versions neither see nor reach each other.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 /// Players in a room.
 pub const MAX_PLAYERS: usize = 8;
 /// Cars in one snapshot (`MAX_CARS`).
