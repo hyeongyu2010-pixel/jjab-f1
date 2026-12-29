@@ -242,7 +242,20 @@ impl Painter<'_> {
         out
     }
 
+    /// Width of a pad button in a text.
+    fn glyph_width(s: Style, n: u8) -> f32 {
+        let wide = matches!(n, 4 | 5 | 14 | 15);
+        s.size * if wide { 1.75 } else { 1.35 } + 2.
+    }
+
     pub fn measure(&self, s: Style, text: &str) -> f32 {
+        if let Some((i, c, n)) = text
+            .char_indices()
+            .find_map(|(i, c)| crate::pad::code(c).map(|n| (i, c, n)))
+        {
+            let rest = &text[i + c.len_utf8()..];
+            return self.measure(s, &text[..i]) + Self::glyph_width(s, n) + self.measure(s, rest);
+        }
         let w: f32 = self
             .runs(s, text)
             .into_iter()
@@ -251,7 +264,120 @@ impl Painter<'_> {
         w + s.spacing * s.size * text.chars().count() as f32
     }
 
+    /// One pad button, its left edge at `x`.
+    fn glyph(&mut self, s: Style, x: f32, base: f32, n: u8) {
+        let w = Self::glyph_width(s, n) - 2.;
+        let c = Vec2::new(x + 1. + w / 2., base - s.size * 0.36);
+        let r = s.size * 0.66;
+        let dark = rgb(0x2f353b);
+        let font = self.fonts.id(700, false);
+        let label = |cv: &mut Canvas2d, text: &str, size: f32, color: Color| {
+            let tw = cv.measure(font, size, text);
+            let at = Vec2::new(c.x - tw / 2., c.y + size * 0.36);
+            cv.text(font, size, at, text, color);
+        };
+        match n {
+            0..=3 => {
+                let color = rgb([0x2f9e44, 0xd6332b, 0x1f6fd0, 0xc98f00][usize::from(n)]);
+                self.circle(c.x, c.y, r, color);
+                label(
+                    self.cv,
+                    ["A", "B", "X", "Y"][usize::from(n)],
+                    s.size * 0.9,
+                    WHITE,
+                );
+            }
+            4 | 5 | 14 | 15 => {
+                self.fill(
+                    rect(c.x - w / 2., c.y - r * 0.85, w, r * 1.7),
+                    r * 0.45,
+                    dark,
+                );
+                let text = match n {
+                    4 => "LB",
+                    5 => "RB",
+                    14 => "LT",
+                    _ => "RT",
+                };
+                label(self.cv, text, s.size * 0.78, WHITE);
+            }
+            6 => {
+                self.circle(c.x, c.y, r, dark);
+                let d = r * 0.62;
+                self.border(
+                    rect(c.x - d * 0.75, c.y - d * 0.7, d, d * 0.8),
+                    1.,
+                    1.2,
+                    WHITE,
+                );
+                self.fill(rect(c.x - d * 0.25, c.y - d * 0.2, d, d * 0.8), 1., dark);
+                self.border(
+                    rect(c.x - d * 0.25, c.y - d * 0.2, d, d * 0.8),
+                    1.,
+                    1.2,
+                    WHITE,
+                );
+            }
+            7 => {
+                self.circle(c.x, c.y, r, dark);
+                for k in [-1., 0., 1.] {
+                    self.fill(
+                        rect(c.x - r * 0.5, c.y + k * r * 0.36 - 0.8, r, 1.6),
+                        0.,
+                        WHITE,
+                    );
+                }
+            }
+            10..=13 => {
+                let (long, thick) = (r * 2., r * 0.7);
+                self.fill(
+                    rect(c.x - long / 2., c.y - thick / 2., long, thick),
+                    2.,
+                    dark,
+                );
+                self.fill(
+                    rect(c.x - thick / 2., c.y - long / 2., thick, long),
+                    2.,
+                    dark,
+                );
+                let arm = [(0., -1.), (0., 1.), (-1., 0.), (1., 0.)][usize::from(n - 10)];
+                let lit = Vec2::new(c.x + arm.0 * r * 0.66, c.y + arm.1 * r * 0.66);
+                self.fill(
+                    rect(lit.x - thick / 2., lit.y - thick / 2., thick, thick),
+                    2.,
+                    rgb(0xffd23c),
+                );
+            }
+            _ => {
+                self.circle(c.x, c.y, r, WHITE);
+                self.circle(c.x, c.y, r - 1.5, dark);
+                let text = match n {
+                    8 => "LS",
+                    9 => "RS",
+                    16 => "L",
+                    _ => "R",
+                };
+                label(self.cv, text, s.size * 0.72, WHITE);
+            }
+        }
+    }
+
     fn raw(&mut self, s: Style, x: f32, base: f32, text: &str, color: Color) {
+        if let Some((i, c, n)) = text
+            .char_indices()
+            .find_map(|(i, c)| crate::pad::code(c).map(|n| (i, c, n)))
+        {
+            let before = &text[..i];
+            self.raw(s, x, base, before, color);
+            let at = x + self.measure(s, before);
+            // A text's shadow has no buttons of its own.
+            if color == s.color {
+                self.glyph(s, at, base, n);
+            }
+            let after = at + Self::glyph_width(s, n);
+            self.raw(s, after, base, &text[i + c.len_utf8()..], color);
+            return;
+        }
         let mut pen = x;
         let mut buf = [0; 4];
         for (font, run) in self.runs(s, text) {

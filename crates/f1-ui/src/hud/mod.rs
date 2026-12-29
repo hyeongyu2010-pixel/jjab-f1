@@ -11,7 +11,7 @@ use f1_core::track::Track;
 use f1_core::tyre::TempState;
 use f1_render::{Color, LineCap, LineJoin, PathBuilder, Vec2};
 
-pub use bigmap::BigMap;
+pub use bigmap::{BigMap, MapPad};
 pub use events::Outcome;
 pub use state::*;
 

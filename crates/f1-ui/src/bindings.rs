@@ -167,11 +167,12 @@ actions! {
         reset "트랙으로 복귀" Both ["KeyR", ""] b(10);
         tow "견인차 부르기" Both ["KeyG", ""] b(12);
         repair "제자리 수리" Drive ["KeyU", ""] b(8);
-        again "새 차로 다시 시작 · 도시: 구매, 도색, 차고" Both ["KeyN", ""] None;
+        again "새 차로 다시 시작 · 도시: 구매, 도색, 차고" Both ["KeyN", ""] b(2);
         chat "입력창 열기" Both ["KeyT", "Enter"] None;
         hud "화면 정보 숨기기" Both ["F2", ""] None;
         pause "일시정지" Both ["Escape", "KeyP"] b(7);
         quit "메인으로 나가기 (두 번 누르기)" Both ["Backspace", ""] None;
+        wheel "빠른 메뉴 (게임패드: 누르고 있기)" Both ["", ""] b(6);
     }
     "2인 플레이 2P 운전" {
         thr2 "가속" Second ["ArrowUp", ""] ax(5, 1);
@@ -219,6 +220,13 @@ impl Default for Bindings {
             keys: ACTIONS.iter().map(|a| a.keys.map(String::from)).collect(),
             pad: ACTIONS.iter().map(|a| a.pad).collect(),
         }
+    }
+}
+
+impl Bindings {
+    /// The pad's buttons as they were at first; keys stay.
+    pub fn reset_pad(&mut self) {
+        self.pad = Self::default().pad;
     }
 }
 
@@ -302,6 +310,7 @@ impl Bindings {
                 && o.is_second() == a.is_second()
                 && o.def().ctx.overlaps(a.def().ctx)
                 && self.pad(o) == Some(src)
+                && !shares(a, o)
         })
     }
 
@@ -310,6 +319,18 @@ impl Bindings {
         ALL.iter()
             .any(|&a| a.is_second() && self.keys[a as usize].iter().any(|k| k == code))
     }
+}
+
+/// Pairs one button serves well: tap and hold, or a wing and a key that only
+/// does something when the car is broken or in the city.
+fn shares(a: Act, b: Act) -> bool {
+    [
+        (Act::cam, Act::wheel),
+        (Act::cam2, Act::wheel),
+        (Act::aero, Act::again),
+    ]
+    .iter()
+    .any(|&(x, y)| (a, b) == (x, y) || (a, b) == (y, x))
 }
 
 #[cfg(test)]

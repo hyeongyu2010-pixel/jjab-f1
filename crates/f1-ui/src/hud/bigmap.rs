@@ -13,9 +13,26 @@ const H: f32 = 820.;
 /// Half the width of the city with its motorway.
 const TOWN: f32 = 2260.;
 
+/// What a pad does on the map this frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MapPad {
+    /// The left stick, x right and y down.
+    pub stick: Vec2,
+    /// A: pick the point under the cursor.
+    pub pick: bool,
+    /// B.
+    pub close: bool,
+    /// LB shows the whole world, RB the town.
+    pub town: Option<bool>,
+    pub dt: f32,
+}
+
 #[derive(Default)]
 pub struct BigMap {
     pub on: bool,
+    /// The pad's cursor, from the middle of the map canvas.
+    cursor: Vec2,
+    pub pad: Option<MapPad>,
     /// The town of the open city fills the map; it opens with the whole world.
     close: bool,
     shape: Option<(String, MapShape)>,
@@ -25,6 +42,7 @@ impl BigMap {
     pub fn toggle(&mut self) {
         self.on = !self.on;
         self.close = false;
+        self.cursor = Vec2::ZERO;
     }
 
     fn shape(&mut self, t: &Track) -> MapShape {
@@ -247,6 +265,36 @@ impl BigMap {
         }
         p.cv.restore();
 
+        if let Some(pad) = self.pad {
+            let half = Vec2::new(W, H) / 2.;
+            self.cursor = (self.cursor + pad.stick * (600. * pad.dt)).clamp(-half, half);
+            let at = origin + (half + self.cursor) * k;
+            for (dx, dy) in [(1., 0.), (0., 1.)] {
+                let arm = Vec2::new(dx, dy) * 14.;
+                p.line(&[at - arm, at + arm], 4., rgba(15, 17, 19, 0.8), false);
+                p.line(&[at - arm, at + arm], 2., WHITE, false);
+            }
+            let help = format!(
+                "{} 커서   {} 목적지   {} 전체   {} 시내   {} 닫기",
+                crate::pad::left_stick(),
+                crate::pad::button(0),
+                crate::pad::button(4),
+                crate::pad::button(5),
+                crate::pad::button(1),
+            );
+            let s = style(14., 600, WHITE).shadowed();
+            p.text(s, area.cx(), area.bottom() - 28., Align::Center, &help);
+            if let Some(town) = pad.town {
+                self.close = town;
+            }
+            if pad.close {
+                self.on = false;
+            }
+            if pad.pick {
+                let q = ((at - origin) / k - m.off) / m.k;
+                return Some((f64::from(q.x), f64::from(q.y)));
+            }
+        }
         if g.ptr.pressed && g.over(area) {
             let q = ((g.ptr.pos - origin) / k - m.off) / m.k;
             return Some((f64::from(q.x), f64::from(q.y)));

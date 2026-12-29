@@ -180,6 +180,8 @@ pub struct Pad {
     pub swap_triggers: bool,
     /// Pad of each player: -1 automatic, -2 none, else the engine device id.
     pub player: [i32; 2],
+    /// Vibration strength, 0 is off.
+    pub rumble: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -237,6 +239,8 @@ pub struct Settings {
     /// Custom car names.
     pub names: BTreeMap<String, String>,
     pub fsd_seen: bool,
+    /// "조작 방식": `auto` follows the device last used, `pad` or `key`.
+    pub input_mode: String,
     pub pad: Pad,
     pub lan: Lan,
     /// Messages telling when to pit.
@@ -362,6 +366,7 @@ impl Default for Settings {
             best: BTreeMap::new(),
             names: BTreeMap::new(),
             fsd_seen: false,
+            input_mode: "auto".into(),
             pad: Pad {
                 deadzone: 0.1,
                 sens: 1.,
@@ -373,6 +378,7 @@ impl Default for Settings {
                 invert_look_y: false,
                 swap_triggers: false,
                 player: [-1, -1],
+                rumble: 0.7,
             },
             lan: Lan {
                 nick: String::new(),
@@ -475,6 +481,10 @@ impl Settings {
         c(&mut self.pad.trigger_low, 0., 0.45, 0.);
         c(&mut self.pad.trigger_high, 0.55, 1., 1.);
         c(&mut self.msens, 0.5, 2., 1.);
+        c(&mut self.pad.rumble, 0., 1., 0.7);
+        if !["auto", "pad", "key"].contains(&self.input_mode.as_str()) {
+            self.input_mode = "auto".into();
+        }
         c(&mut self.vol, 0., 1., 0.7);
         if !WEATHER.iter().any(|w| w.0 == self.weather) {
             self.weather = "clear".into();

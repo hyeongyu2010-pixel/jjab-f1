@@ -149,6 +149,8 @@ pub enum MenuAction {
     SoundChanged,
     ToggleGod,
     ToggleGuide,
+    /// Shake the pads for a moment, to feel the vibration strength.
+    RumbleTest,
     /// Show this paint on the car in the paint shop.
     PaintTry(Option<Paint>),
     /// Pay for the second paint; the first one stays if that fails.
@@ -165,6 +167,10 @@ pub struct MenuCtx<'a> {
     /// The built circuit, for the predicted lap.
     pub track: Option<&'a Track>,
     pub lan: &'a mut dyn LanBackend,
+    /// The state of each connected pad, in the order of `pads`.
+    pub live: &'a [crate::input::Pad],
+    /// Hints show pad buttons.
+    pub pad: bool,
     /// Graphics card, size and frame rate for the graphics dialog.
     pub gpu_info: &'a str,
     /// The window in pixels and the graphics device's largest texture side.
@@ -444,7 +450,8 @@ impl Menu {
         } else {
             "소리 꺼짐"
         };
-        let labels = ["그래픽", "키 설정", sound];
+        let mode = format!("조작: {}", dialogs::mode_name(&ctx.settings.input_mode));
+        let labels = [mode.as_str(), "그래픽", "키 설정", sound];
         let font = style(if narrow { 14. } else { 16. }, 600, INK);
         let pad = if narrow { 9. } else { 14. };
         let widths: Vec<f32> = labels
@@ -490,8 +497,17 @@ impl Menu {
             }
             if r.clicked {
                 match i {
-                    0 => self.open_graphics(),
-                    1 => self.open_keys(),
+                    0 => {
+                        let next = match ctx.settings.input_mode.as_str() {
+                            "auto" => "pad",
+                            "pad" => "key",
+                            _ => "auto",
+                        };
+                        ctx.settings.input_mode = next.into();
+                        ctx.dirty = true;
+                    }
+                    1 => self.open_graphics(),
+                    2 => self.open_keys(),
                     _ => {
                         ctx.settings.snd = !ctx.settings.snd;
                         ctx.dirty = true;
