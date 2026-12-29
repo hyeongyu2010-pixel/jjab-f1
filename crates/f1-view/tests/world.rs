@@ -1,12 +1,14 @@
 //! `WorldView` against a real world. Only the CPU side of the renderer runs.
 
 use f1_core::circuits::circuit;
-use f1_core::physics::PhysicsContext;
+use f1_core::physics::{Car, PhysicsContext};
 use f1_core::terrain::Terrain;
 use f1_core::track::Track;
 use f1_core::track_data::all_raw;
+use f1_core::vehicles::{SpecPatch, TyreId, VehicleId};
 use f1_core::world::{Pilot, Rng, World, WorldOptions};
 use f1_render::{Camera, Quality, Renderer};
+use f1_view::people::DriverLook;
 use f1_view::world::{Draw, Eye, WorldView};
 use std::sync::Arc;
 
@@ -67,4 +69,22 @@ fn follows_a_world() {
 
     view.clear(&mut r);
     assert!(r.probe.is_none());
+}
+
+/// The menu's car keeps one id whatever it is, so its view must follow the
+/// vehicle, not the id.
+#[test]
+fn the_menu_car_takes_the_model_of_the_vehicle_picked() {
+    let mut r = Renderer::new(Quality::HIGH);
+    let mut view = WorldView::new(&mut r);
+    let me = DriverLook::pilot(&Pilot::new("P1", 1));
+    let mut show = |kind: VehicleId| {
+        let car = Car::new(SpecPatch::EMPTY, TyreId::Soft, kind);
+        view.showcase(&mut r, &car, &me, "#ffffff", f1_render::DVec3::ZERO, 0.);
+        view.eye(car.id)
+    };
+    let f1 = show(VehicleId::F1);
+    let tow = show(VehicleId::Tow);
+    assert_ne!(f1, tow, "still the old model");
+    assert_eq!(show(VehicleId::F1), f1);
 }
