@@ -176,6 +176,9 @@ fn preset(r: &Renderer) -> (f64, f64) {
     .map_or((1.2, 70.0), |(_, car, lod)| (car, lod))
 }
 
+/// How many sets of paint textures [`Garage::trim`] lets stand.
+const KEPT_PAINTS: usize = 6;
+
 pub struct Garage {
     pub shader: ShaderId,
     quality: f64,
@@ -191,6 +194,20 @@ pub struct Garage {
 }
 
 impl Garage {
+    /// Frees the paint textures once many have piled up (each colour or number
+    /// tried in the menu makes its own). Call only while no car view is alive.
+    pub fn trim(&mut self, r: &mut Renderer) {
+        if self.atlases.len() + self.decals.len() <= KEPT_PAINTS {
+            return;
+        }
+        for t in self.atlases.drain().flat_map(|(_, t)| t) {
+            r.remove_texture(t);
+        }
+        for (_, t) in self.decals.drain() {
+            r.remove_texture(t);
+        }
+    }
+
     /// Registers the car shader. `quality` is the renderer's preset.
     pub fn new(r: &mut Renderer) -> Garage {
         let (quality, lod_distance) = preset(r);
@@ -332,6 +349,7 @@ struct Dash {
 }
 
 pub struct CarView {
+    kind: VehicleId,
     near: Rc<Level>,
     far: Rc<Level>,
     paint: CarPaint,
@@ -414,6 +432,7 @@ impl CarView {
             }
         });
         CarView {
+            kind: id,
             near,
             far,
             paint,
@@ -432,6 +451,11 @@ impl CarView {
             root: DMat4::IDENTITY,
             pose: None,
         }
+    }
+
+    /// The vehicle this view was built for.
+    pub fn kind(&self) -> VehicleId {
+        self.kind
     }
 
     pub fn remove(self, r: &mut Renderer) {
