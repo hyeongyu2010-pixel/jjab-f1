@@ -6,25 +6,33 @@
 use super::*;
 use crate::city::roads::{roads, Light, Roads};
 use crate::city::traffic::{Agent, Body, Drive};
+use crate::city::{unwarp, warp};
 use crate::physics::TrackQuery;
 
-/// 달리는 차와 길가에 세워 둔 차의 수.
-const MOVING: usize = 30;
+/// 달리는 차의 수.
+const MOVING: usize = 42;
 /// 이보다 멀어지면 다른 곳에 다시 나타난다.
 const FAR: f64 = 330.0;
 /// 새로 나타나는 거리.
 const NEAR: f64 = 120.0;
 
-const KINDS: [VehicleId; 10] = [
+/// 해안로 남쪽 보도에 차를 세우는 줄 (`v`).
+const KERBSIDE: f64 = 376.6;
+
+const KINDS: [VehicleId; 14] = [
+    VehicleId::Sedan,
     VehicleId::Suv,
-    VehicleId::Gt,
-    VehicleId::Suv,
+    VehicleId::Sedan,
     VehicleId::Alpen,
     VehicleId::Volt,
-    VehicleId::Suv,
-    VehicleId::Hook,
-    VehicleId::Gt,
+    VehicleId::Sedan,
     VehicleId::Silver,
+    VehicleId::Suv,
+    VehicleId::Sedan,
+    VehicleId::Hook,
+    VehicleId::Volt,
+    VehicleId::Sedan,
+    VehicleId::Stella,
     VehicleId::Suv,
 ];
 
@@ -389,14 +397,19 @@ impl World {
     /// 차를 가장 가까운 차로에 바로 세운다.
     pub(crate) fn put_on_road(&mut self, i: usize) {
         let r = roads();
+        let at = self.cars[i].p.map(|v| if v.is_finite() { v } else { 0.0 });
+        let (lane, s) = r.nearest([at[0], at[1].max(0.0), at[2]]);
+        let (p, f) = r.lanes[lane].path.at(s);
+        self.stand_at(i, p, f);
+    }
+
+    /// 차를 `p`의 땅 위에 `f`를 보게 세운다.
+    fn stand_at(&mut self, i: usize, p: [f64; 3], f: [f64; 2]) {
         let track = self.track.clone();
         let Some(city) = track.city.as_ref() else {
             return;
         };
         let c = &mut self.cars[i];
-        let at = c.p.map(|v| if v.is_finite() { v } else { 0.0 });
-        let (lane, s) = r.nearest([at[0], at[1].max(0.0), at[2]]);
-        let (p, f) = r.lanes[lane].path.at(s);
         let g = city.ground(p[0], p[2], p[1]);
         let l = 1.0 / (g.dx * g.dx + 1.0 + g.dz * g.dz).sqrt();
         c.place(&*track, c.loc.i as f64, 0.0, 0.0);
@@ -414,6 +427,51 @@ impl World {
         for w in &mut c.wh {
             w.om = 0.0;
             w.o.i = near;
+        }
+    }
+
+    /// 플레이어의 차를 길가 차로에 세운다.
+    pub(crate) fn park_players(&mut self) {
+        let r = roads();
+        let mine: Vec<usize> = self
+            .players
+            .iter()
+            .filter_map(|p| p.car.and_then(|id| self.index_of(id)))
+            .collect();
+        let Some(&me) = mine.first() else { return };
+        let (lane, s) = r.nearest(self.cars[me].p);
+        for (k, &i) in mine.iter().enumerate() {
+            let (p, f) = r.lanes[lane].path.at((s - 9.0 * k as f64).max(3.0));
+            self.stand_at(i, p, f);
+        }
+    }
+
+    /// 갈아탈 차들을 출발 자리 앞쪽의 해안 산책로에 비스듬히 세운다.
+    /// 온라인에서도 모두 같은 자리다.
+    pub(crate) fn park_spares(&mut self) {
+        let t = self.track.clone();
+        let Some(city) = t.city.as_ref() else { return };
+        let u0 = unwarp(f64::from(t.px[0]), f64::from(t.pz[0]))[0];
+        let mut slots = (3..90).filter_map(|k| {
+            let u = u0 - f64::from(k) * 4.6;
+            let [x, z] = warp(u, KERBSIDE);
+            let [a, b] = warp(u - 0.5, KERBSIDE + 0.866);
+            let l = hypot(a - x, b - z);
+            let clear = city
+                .posts_at(x, z)
+                .all(|q| hypot(q.p[0] - x, q.p[1] - z) > 3.0 + q.r);
+            clear.then(|| {
+                let y = city.street_level(x, z).h;
+                ([x, y, z], [(a - x) / l, (b - z) / l])
+            })
+        });
+        for i in 0..self.cars.len() {
+            if !self.cars[i].parked {
+                continue;
+            }
+            if let Some((p, f)) = slots.next() {
+                self.stand_at(i, p, f);
+            }
         }
     }
 }

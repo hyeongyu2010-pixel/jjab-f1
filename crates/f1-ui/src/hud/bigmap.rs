@@ -2,6 +2,7 @@
 use super::{pin, MapShape};
 use crate::gui::{id, Gui, Kind};
 use crate::paint::*;
+use f1_core::city::{plan::PLACES, warp};
 use f1_core::track::Track;
 use f1_core::world::{PlayerMode, World};
 use f1_render::Vec2;
@@ -107,6 +108,10 @@ impl BigMap {
         p.cv.save();
         p.cv.clip_rect(area.pos(), area.size(), 0.);
         let to = |v: Vec2| origin + v * k;
+        for (area, c) in &m.land {
+            let area: Vec<Vec2> = area.iter().map(|&v| to(v * m.k + m.off)).collect();
+            p.polygon(&area, *c);
+        }
         for (line, half, strip) in &m.streets {
             let line: Vec<Vec2> = line.iter().map(|&v| to(v * m.k + m.off)).collect();
             let c = if *strip { rgb(0xd8b266) } else { rgb(0xdfe4e7) };
@@ -168,6 +173,19 @@ impl BigMap {
         };
         if let Some((x, z)) = me {
             dot(p, to(m.map(x, z)), 11., RED);
+        }
+        if w.track.roam {
+            let s = style((17. * k).clamp(11., 16.), 700, WHITE);
+            let edge = s.color(rgba(15, 17, 19, 0.8));
+            for (name, u, v) in PLACES {
+                let q = warp(u, v);
+                let q = to(m.map(q[0], q[1]));
+                let (x, y) = (q.x - p.measure(s, name) / 2., q.y - s.height() / 2.);
+                for (dx, dy) in [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)] {
+                    p.text(edge, x + dx, y + dy, Align::Left, name);
+                }
+                p.text(s, x, y, Align::Left, name);
+            }
         }
         if let Some(d) = ap.and_then(|(_, a)| a.dest) {
             pin(p, to(m.map(d.x, d.z)), k);

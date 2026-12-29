@@ -145,6 +145,9 @@ pub fn pit_text(c: PitChoice) -> &'static str {
 
 fn in_pit(w: &World, k: usize) -> bool {
     let t = &w.track;
+    if t.roam {
+        return false;
+    }
     let c = &w.cars[k];
     let i = c.loc.i;
     let s = t.s_signed(i);
@@ -204,7 +207,7 @@ impl HudState {
         h.board(w, player.me, s, height, two);
         let me = w.index_of(player.me);
         let shown = car.filter(|&i| w.entries[i].racer).or(me);
-        if let Some(i) = shown {
+        if let Some(i) = shown.filter(|_| !w.track.roam) {
             let e = &w.entries[i];
             let race = w.options.mode == GameMode::Race;
             h.lap = Some(LapPanel {

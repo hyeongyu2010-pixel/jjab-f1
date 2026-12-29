@@ -3,25 +3,37 @@
 use f1_core::city::strip::{Strip, StripKind};
 use f1_core::city::LOW;
 
+use f1_core::jsmath;
+use f1_gen::geom::{merge, Geo};
+
 use super::ground::{kind, material};
-use super::{Layer, Site, P};
+use super::{signs, Layer, Site, P};
 use crate::builder::*;
+use crate::canvas;
 use crate::prims::{self, bx};
 use crate::types::*;
 
 const CONC: [f32; 3] = [0.40, 0.395, 0.38];
 const DARK: [f32; 3] = [0.25, 0.25, 0.245];
 const TILE: [f32; 3] = [0.62, 0.64, 0.62];
+const JOINT: [f32; 3] = [0.5, 0.52, 0.51];
+const BAND: [f32; 3] = [0.03, 0.27, 0.33];
+const ROOF: [f32; 3] = [0.34, 0.34, 0.33];
+const STEEL: [f32; 3] = [0.62, 0.65, 0.67];
+/// 고가 난간의 콘크리트 턱. 그 위는 트인 난간이라 아래가 보인다.
+const KERB: f64 = 0.42;
 
 pub(super) fn strips(b: &mut Builder, s: &Site) {
     let mut road = Layer::default();
     let mut body = Layer::default();
     let mut lamps = Layer::default();
+    let mut lined = Layer::default();
+    let mut boards = Layer::default();
     for t in &s.city.strips {
         surface(&mut road, t, s.drop());
         match t.kind {
             StripKind::Deck => deck(&mut body, t, s),
-            StripKind::Cut => cut(&mut body, &mut lamps, t, s),
+            StripKind::Cut => cut(&mut body, &mut lined, &mut lamps, t, s),
             StripKind::Rural => {}
         }
     }
@@ -37,6 +49,24 @@ pub(super) fn strips(b: &mut Builder, s: &Site) {
         ..Default::default()
     });
     body.flush(b, "structure", conc, BOTH);
+    // 지하차도의 벽과 천장은 등 빛을 받아 스스로 조금 밝다
+    let lining = b.mat(Material {
+        shader: Shader::Concrete,
+        roughness: 0.6,
+        textures: [Some(b.tex_id("noise")), None, None, None],
+        emissive: [0.15, 0.142, 0.125],
+        ..Default::default()
+    });
+    lined.flush(b, "lining", lining, BOTH);
+    let mut frames = Vec::new();
+    for t in &s.city.strips {
+        guide_signs(&mut boards, &mut frames, t, s);
+    }
+    let tex = b.tex(canvas::road_signs());
+    let face = b.mapped(tex, 0.55, false);
+    boards.flush(b, "roadsigns", face, CAST);
+    let metal = b.shared.metal;
+    b.instanced("signframes", &frame(), metal, frames, CAST);
     let lit = b.mat(Material {
         emissive: hex("#ffe2b0").map(|c| c * 5.0),
         ..Default::default()
@@ -136,7 +166,7 @@ fn deck(l: &mut Layer, t: &Strip, s: &Site) {
         for (e, sg) in [1.0, -1.0].into_iter().enumerate() {
             let (f0, f1) = (foot(k, closed), foot(k + 1, closed));
             let wall = t.wall[e][k] && t.wall[e][k + 1];
-            let top = if wall { 1.0 } else { 0.0 };
+            let top = if wall { KERB } else { 0.0 };
             let o = h + 0.32;
             if wall {
                 side(
@@ -157,6 +187,7 @@ fn deck(l: &mut Layer, t: &Strip, s: &Site) {
                     [h, y1 + top, o, y1 + top],
                     CONC,
                 );
+                rails(m, t, k, sg, y0, y1);
             }
             side(
                 m,
@@ -188,7 +219,91 @@ fn deck(l: &mut Layer, t: &Strip, s: &Site) {
     }
 }
 
-fn cut(l: &mut Layer, lamps: &mut Layer, t: &Strip, s: &Site) {
+/// 난간의 가로대 둘과 기둥.
+fn rails(m: &mut Mesh, t: &Strip, k: usize, sg: f64, y0: f64, y1: f64) {
+    let (a, b) = (t.half + 0.12, t.half + 0.2);
+    for [lo, hi] in [[0.66, 0.74], [0.98, 1.08]] {
+        for [p, q] in [[[a, lo], [a, hi]], [[a, hi], [b, hi]], [[b, hi], [b, lo]]] {
+            let at = |y: f64| [p[0], y + p[1], q[0], y + q[1]];
+            side(m, t, k, sg, at(y0), at(y1), STEEL);
+        }
+    }
+    if k % 2 == 0 {
+        let c = t.side(k, sg * (t.half + 0.17));
+        let r = 0.045;
+        for (dx, dz) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+            let at = |s: f64, y: f64| [c[0] + (dx - dz * s) * r, y, c[2] + (dz + dx * s) * r];
+            let (lo, hi) = (y0 + KERB, y0 + 1.0);
+            m.face(
+                [at(1.0, lo), at(-1.0, lo), at(-1.0, hi), at(1.0, hi)],
+                STEEL,
+            );
+        }
+    }
+}
+
+/// 길 위를 가로지르는 표지판 문형: 폭 1, 뿌리가 원점.
+fn frame() -> Geo {
+    merge([
+        bx(0.012, 7.6, 0.26, -0.5, 3.8, 0.0),
+        bx(0.012, 7.6, 0.26, 0.5, 3.8, 0.0),
+        bx(1.0, 0.24, 0.3, 0.0, 7.3, 0.0),
+        bx(1.0, 0.16, 0.2, 0.0, 5.5, 0.0),
+    ])
+}
+
+/// 고가도로의 안내 표지와 지하차도 입구의 이름판.
+fn guide_signs(l: &mut Layer, frames: &mut Vec<Instance>, t: &Strip, s: &Site) {
+    // `row`번 그림을 `i`에서 달려오는 차 쪽으로 `ahead`만큼 내어 단다
+    let mut put = |i: usize, back: bool, d: [f64; 2], y: [f64; 2], row: f64, ahead: f64| {
+        let sg = if back { -1.0 } else { 1.0 };
+        let at = |d: f64| {
+            let p = t.side(i, d * sg);
+            [p[0] - t.t[i][0] * ahead * sg, p[2] - t.t[i][1] * ahead * sg]
+        };
+        let v = 1.0 - row * 0.25;
+        let q = signs::Board {
+            a: at(d[0]),
+            b: at(d[1]),
+            y0: y[0],
+            y1: y[1],
+            uv: [0.0, v - 0.25, 1.0, v],
+        };
+        signs::board(l.at(q.a[0], q.a[1]), &q, 0.1);
+    };
+    let index = |s: f64| t.s.partition_point(|&q| q < s).min(t.len() - 1);
+    let len = t.s[t.len() - 1];
+    match t.kind {
+        StripKind::Deck => {
+            for (at, back, row) in [
+                (34.0, false, 0.0),
+                (len * 0.62, false, 3.0),
+                (len - 34.0, true, 1.0),
+            ] {
+                let i = index(at);
+                let (c, y) = (t.p[i], t.p[i][1]);
+                put(i, back, [-0.4, -8.4], [y + 5.4, y + 7.4], row, 0.16);
+                let turn = jsmath::atan2(t.t[i][0], t.t[i][1]);
+                frames.push(Instance::new(prims::trs(
+                    glam::DVec3::new(c[0], y, c[2]),
+                    prims::yaw(turn),
+                    glam::DVec3::new(2.0 * t.half + 0.8, 1.0, 1.0),
+                )));
+            }
+        }
+        StripKind::Cut => {
+            for k in (0..t.len() - 1).filter(|&k| t.roof[k] != t.roof[k + 1]) {
+                let back = t.roof[k];
+                let i = if back { k } else { k + 1 };
+                let y = s.street_y(t.p[i][0], t.p[i][2])[0];
+                put(i, back, [3.2, -3.2], [y - 0.62, y + 0.98], 2.0, 0.02);
+            }
+        }
+        StripKind::Rural => {}
+    }
+}
+
+fn cut(l: &mut Layer, lined: &mut Layer, lamps: &mut Layer, t: &Strip, s: &Site) {
     let h = t.half;
     let ground: Vec<f64> = t.p.iter().map(|p| s.street_y(p[0], p[2])[0]).collect();
     for k in 0..t.len() - 1 {
@@ -202,25 +317,25 @@ fn cut(l: &mut Layer, lamps: &mut Layer, t: &Strip, s: &Site) {
             let o = h + 0.75;
             if roof {
                 let (c0, c1) = (g0 - 0.7, g1 - 0.7);
-                // 타일 벽, 위쪽 콘크리트, 천장
-                side(
-                    m,
-                    t,
-                    k,
-                    sg,
-                    [h, y0 - 0.1, h, y0 + 0.9],
-                    [h, y1 - 0.1, h, y1 + 0.9],
-                    DARK,
-                );
-                side(
-                    m,
-                    t,
-                    k,
-                    sg,
-                    [h, y0 + 0.9, h, y0 + 3.4],
-                    [h, y1 + 0.9, h, y1 + 3.4],
-                    TILE,
-                );
+                // 타일 벽과 띠, 위쪽 콘크리트, 천장
+                let m = lined.at(x, z);
+                let tile = if k % 3 == 0 { JOINT } else { TILE };
+                for (lo, hi, c) in [
+                    (-0.1, 0.9, DARK),
+                    (0.9, 2.1, tile),
+                    (2.1, 2.4, BAND),
+                    (2.4, 3.4, tile),
+                ] {
+                    side(
+                        m,
+                        t,
+                        k,
+                        sg,
+                        [h, y0 + lo, h, y0 + hi],
+                        [h, y1 + lo, h, y1 + hi],
+                        c,
+                    );
+                }
                 side(
                     m,
                     t,
@@ -230,7 +345,7 @@ fn cut(l: &mut Layer, lamps: &mut Layer, t: &Strip, s: &Site) {
                     [h, y1 + 3.4, h, c1],
                     CONC,
                 );
-                side(m, t, k, sg, [h, c0, 0.0, c0], [h, c1, 0.0, c1], DARK);
+                side(m, t, k, sg, [h, c0, 0.0, c0], [h, c1, 0.0, c1], ROOF);
                 if k % 2 == 0 {
                     let q = |i: usize, d: f64, y: f64| {
                         let p = t.side(i, sg * d);

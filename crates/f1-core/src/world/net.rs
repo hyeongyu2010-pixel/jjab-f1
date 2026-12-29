@@ -65,6 +65,9 @@ impl World {
         w.net = Some(Box::new(NetState::new(setup)));
         w.set_weather(seed);
         w.net_populate();
+        if w.track.roam {
+            w.park_spares();
+        }
         w.net_settle();
         w
     }

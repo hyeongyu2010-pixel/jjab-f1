@@ -11,6 +11,7 @@ use crate::records::{grip_note, Records};
 use crate::settings::Settings;
 use f1_core::ai::{self, SpecSheet};
 use f1_core::circuits::circuit;
+use f1_core::city::street::ROAM;
 use f1_core::track::Track;
 use f1_core::track_data::{undelta, RawTrack};
 use f1_core::vehicles::{self, Grip, Spec, TyreId, VehicleDef, VehicleId};
@@ -55,6 +56,11 @@ impl TrackInfo {
         } else {
             TrackGroup::Real
         }
+    }
+
+    /// The open city has streets instead of a lap.
+    pub fn roam(&self) -> bool {
+        self.id == ROAM
     }
 
     pub fn all(raw: &[RawTrack]) -> Vec<TrackInfo> {
@@ -523,10 +529,14 @@ impl Menu {
             title = info.name.to_string();
             sub = format!("{}, {}", info.en, info.place);
             bold = String::new();
-            cells.push(("길이".into(), format!("{:.3}", info.length / 1000.), "km"));
-            cells.push(("코너".into(), info.turns.to_string(), "개"));
-            cells.push(("고저차".into(), format!("{}", info.climb_m), "m"));
-            if info.pole > 0. {
+            if !info.roam() {
+                cells.push(("길이".into(), format!("{:.3}", info.length / 1000.), "km"));
+                cells.push(("코너".into(), info.turns.to_string(), "개"));
+                cells.push(("고저차".into(), format!("{}", info.climb_m), "m"));
+            }
+            if info.group() == TrackGroup::City {
+                cells.push(("노면".into(), "시내 도로".into(), ""));
+            } else if info.pole > 0. {
                 let label = if info.pole_practice {
                     "2026 연습 최고"
                 } else {
@@ -599,7 +609,7 @@ impl Menu {
         let row_h = dt.height() + dd.height();
         let rows = cells.len().div_ceil(4) as f32;
         let off_button = track_tab && info.dirt > 1.0_f64.min(0.) && car.def().spec.off.is_none();
-        let records = track_tab.then(|| {
+        let records = (track_tab && !info.roam()).then(|| {
             let mut top = ctx.records.top(&s.track);
             top.truncate(if narrow { 3 } else { 5 });
             top

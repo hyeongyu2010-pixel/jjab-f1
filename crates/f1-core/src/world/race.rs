@@ -276,6 +276,9 @@ impl World {
     /// 피트 차로 안쪽인지 (`inPit`).
     pub(crate) fn in_pit(&self, k: usize) -> bool {
         let t = &self.track;
+        if t.roam {
+            return false;
+        }
         let c = &self.cars[k];
         let i = c.loc.i;
         let s = t.s_signed(i);

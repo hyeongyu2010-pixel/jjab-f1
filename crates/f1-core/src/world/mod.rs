@@ -213,6 +213,10 @@ impl World {
         let seed = (w.rng.clone().next_f64() * 4_294_967_295.0) as u32;
         w.set_weather(seed);
         w.populate();
+        if w.track.roam {
+            w.park_players();
+            w.park_spares();
+        }
         w.settle();
         if w.track.roam {
             w.start_traffic();
@@ -500,7 +504,7 @@ impl World {
             }
             c.hold = race;
         }
-        if self.options.mode == GameMode::Free && self.options.p2.is_none() {
+        if self.options.mode == GameMode::Free && self.options.p2.is_none() && !self.track.roam {
             self.exit(true);
         }
         if self.net.is_none() && self.wants_warmup() {

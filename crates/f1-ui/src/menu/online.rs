@@ -1,4 +1,6 @@
 //! The LAN screens: nickname and room name, room list, host, direct IP, lobby.
+use f1_core::city::street::ROAM;
+
 use super::tabs::{pick_card, Col, GRIP_CHOICES, SKILLS};
 use super::*;
 use crate::lan::{Lobby, MAX_PLAYERS};
@@ -262,8 +264,18 @@ impl Menu {
                 track = ctx.tracks[i].id.clone();
             }
             c.y += 12.;
+            let roam = track == ROAM;
+            if roam {
+                cfg.m = "free".into();
+                cfg.ai = 0;
+                c.note(p, "온라인에서는 시내 차량 없이 도시를 함께 달립니다.");
+            }
             let sel = Some(usize::from(cfg.m == "free"));
-            if let Some(i) = c.seg(g, p, "oM", &["그랑프리", "자유 모드"], sel, false) {
+            let labels = ["그랑프리", "자유 모드"];
+            let mode = (!roam)
+                .then(|| c.seg(g, p, "oM", &labels, sel, false))
+                .flatten();
+            if let Some(i) = mode {
                 cfg.m = ["race", "free"][i].into();
             }
             if cfg.m == "race" {

@@ -36,8 +36,8 @@ fn traffic(w: &World) -> Vec<usize> {
 fn traffic_drives_by_itself_and_repeats() {
     let sum = |seed| {
         let mut w = world(seed);
-        assert_eq!(w.players[0].mode, PlayerMode::Foot);
-        assert!(traffic(&w).len() >= 25, "{}", traffic(&w).len());
+        assert_eq!(w.players[0].mode, PlayerMode::Drive);
+        assert!(traffic(&w).len() >= 36, "{}", traffic(&w).len());
         let city = w.track.city.clone().expect("city");
         let mut moved = 0.0;
         run(&mut w, 60.0, |w| {
@@ -49,7 +49,7 @@ fn traffic_drives_by_itself_and_repeats() {
             }
         });
         // 아무도 건드리지 않으면 사고가 나지 않는다
-        assert!(traffic(&w).len() >= 25, "{}", traffic(&w).len());
+        assert!(traffic(&w).len() >= 36, "{}", traffic(&w).len());
         println!("metres driven {moved:.0}");
         assert!(moved > 5000.0);
         w.cars.iter().map(|c| c.p[0] + c.p[2] * 3.0).sum::<f64>()
@@ -62,6 +62,7 @@ fn traffic_drives_by_itself_and_repeats() {
 fn a_passing_car_can_be_taken_and_crashed() {
     let mut w = world(5);
     run(&mut w, 2.0, |_| {});
+    assert!(w.exit(true));
     let i = traffic(&w)[0];
     let id = w.cars[i].id;
     // 차 앞 12 m에 선다
@@ -115,6 +116,7 @@ fn a_passing_car_can_be_taken_and_crashed() {
 fn a_shunted_car_is_let_go_and_comes_back() {
     let mut w = world(9);
     run(&mut w, 1.0, |_| {});
+    assert!(w.exit(true));
     // 멀리 있는 차는 받히면 바로 다른 곳에 다시 나타난다
     let me = w.players[0].ped.as_ref().expect("on foot").ped.p;
     let away = |c: &f1_core::physics::Car| (c.p[0] - me[0]).hypot(c.p[2] - me[2]);
@@ -130,4 +132,19 @@ fn a_shunted_car_is_let_go_and_comes_back() {
     let mut back = false;
     run(&mut w, 25.0, |w| back |= w.cars[i].kin);
     assert!(back);
+}
+
+#[test]
+fn spare_cars_stand_clear_of_each_other() {
+    let w = world(1);
+    let parked: Vec<_> = w.cars.iter().filter(|c| c.parked).collect();
+    assert!(parked.len() >= 10);
+    let me = w.players[0].me;
+    for (k, a) in parked.iter().enumerate() {
+        let others = w.cars.iter().filter(|c| c.id != a.id);
+        for b in others {
+            let d = (a.p[0] - b.p[0]).hypot(a.p[2] - b.p[2]);
+            assert!(d > 3.2, "{k}: {d:.1} m from {:?} (mine {me})", b.kind);
+        }
+    }
 }
