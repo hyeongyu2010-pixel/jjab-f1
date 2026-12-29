@@ -1,7 +1,7 @@
 //! 슈퍼카 매장 털기: 유리, 경보, 훔친 차, 다시 채우기.
 
 use super::*;
-use crate::city::venue::Pane;
+use crate::city::venue::{Pane, VenueKind};
 
 /// 경보가 울리는 시간.
 const ALARM: f64 = 40.0;
@@ -97,6 +97,7 @@ impl World {
         h.since = 0.0;
         let kind = self.car(id).map_or(VehicleId::F1, |c| c.kind);
         self.emit(EventKind::Theft { kind });
+        self.panic(VenueKind::Showroom);
         self.crime(Crime::Showroom);
     }
 
@@ -141,6 +142,7 @@ impl World {
     }
 
     fn restock(&mut self, t: &mut Heist, city: &crate::city::City, eyes: &[[f64; 3]]) {
+        self.calm_staff(VenueKind::Showroom);
         t.broken.fill(None);
         t.since = 0.0;
         t.alarm = 0.0;

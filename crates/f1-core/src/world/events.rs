@@ -216,6 +216,8 @@ pub enum EventKind {
     Wanted {
         level: u8,
     },
+    /// 승강기 문이 여닫힌다.
+    Lift,
     /// 경찰을 따돌렸다.
     Evaded,
     /// 검거됐다.
@@ -275,6 +277,7 @@ impl EventKind {
             E::Glass { .. } => "glass",
             E::Siren { .. } => "siren",
             E::Wanted { .. } => "wanted",
+            E::Lift => "lift",
             E::Evaded => "evaded",
             E::Busted => "busted",
             E::View { .. } => "view",

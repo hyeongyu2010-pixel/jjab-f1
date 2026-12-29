@@ -492,6 +492,13 @@ impl HudState {
             crate::input::key_name(b.key(a, 0))
         };
         let mut list: Vec<Prompt> = Vec::new();
+        if let Some(l) = w.lift.filter(|l| l.who == n) {
+            list.push(Prompt {
+                key: "승강기".into(),
+                text: format!("{}층", l.floor()),
+                kind: PromptKind::Hint,
+            });
+        }
         let mut add = |a: Act, text: String| {
             list.push(Prompt {
                 key: key(a),
@@ -522,6 +529,16 @@ impl HudState {
                 .flatten();
             let driven = |i: usize| w.entries[i].driver.is_some();
             match near {
+                _ if w.lift.is_some_and(|l| l.who == n) => {}
+                _ if w.lift_near(n).is_some() => {
+                    let down = w.lift_near(n) == Some(true);
+                    let t = if down {
+                        "승강기로 로비 내려가기"
+                    } else {
+                        "승강기로 전망대 올라가기"
+                    };
+                    add(Act::enter, t.into());
+                }
                 Some((i, _)) if w.cars[i].speed < 12. => {
                     let id = w.cars[i].id;
                     let other = two && w.players[1 - n].car == Some(id);
@@ -614,7 +631,12 @@ impl HudState {
                 add(a, "누른 채 꺾으면 드리프트, 놓으면 부스터".into());
             }
             if c.air == 0 && c.speed > 3. && c.speed < 9. && c.on_track == Some(0) {
-                add(Act::reset, "트랙으로 복귀".into());
+                let to = if w.track.roam {
+                    "도로로 복귀"
+                } else {
+                    "트랙으로 복귀"
+                };
+                add(Act::reset, to.into());
             }
             if car.is_some_and(|i| in_pit(w, i)) && started {
                 add(Act::tyre, pit_text(player.pit_t).into());
@@ -786,5 +808,6 @@ pub(super) fn venue_colour(k: f1_core::city::venue::VenueKind) -> &'static str {
         V::Bank => "#3fbf6b",
         V::Police => "#2f7fe0",
         V::Paint => "#e8552b",
+        V::Tower => "#8fd3e8",
     }
 }

@@ -357,6 +357,9 @@ impl World {
     /// 손을 들어 차를 세운다.
     pub fn enter(&mut self, to: Option<usize>) -> bool {
         let s = self.sw;
+        if self.lift.is_some_and(|l| l.who == s) || to.is_none() && self.ride() {
+            return true;
+        }
         let pl = &self.players[s];
         if pl.mode != PlayerMode::Foot
             || !pl

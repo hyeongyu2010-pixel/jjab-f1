@@ -223,6 +223,7 @@ impl Sound {
                     distance: DVec3::from_array(*p).distance(ear),
                     high: w.tk / 75 % 2 == 0,
                 },
+                EventKind::Lift => S::Autopilot { on: true },
                 EventKind::Wanted { .. } => S::Robbed,
                 EventKind::Steal { .. } => S::Steal,
                 EventKind::Robbed { .. } => S::Robbed,

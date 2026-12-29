@@ -8,6 +8,7 @@ mod props;
 mod signs;
 mod sky;
 mod strips;
+mod tower;
 mod venues;
 
 use std::collections::BTreeMap;
@@ -140,6 +141,15 @@ impl Site<'_> {
 
     /// 소품을 놓아도 되는 자리인지.
     fn free(&self, x: f64, z: f64, pad: f64) -> bool {
+        let built = self.city.venues.iter().any(|v| {
+            let q = v.local(x, z);
+            q[0].abs() < v.half[0] + pad + 1.0
+                && q[1] > -v.half[1] - pad
+                && q[1] < v.half[1] + 9.0 + pad
+        });
+        if built {
+            return false;
+        }
         let Some((t, g)) = self.race else {
             return true;
         };
@@ -168,6 +178,7 @@ fn town(b: &mut Builder, city: &City, race: Option<(&Track, &Terrain)>) {
     signs::signs(b, &site);
     props::props(b, &site);
     venues::venues(b, &site);
+    tower::tower(b, &site);
     sky::surroundings(b, &site);
 }
 

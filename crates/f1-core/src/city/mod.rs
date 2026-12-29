@@ -12,6 +12,7 @@ pub mod roads;
 mod solid;
 pub mod street;
 pub mod strip;
+pub mod tower;
 pub mod traffic;
 pub mod venue;
 
@@ -516,6 +517,15 @@ impl City {
                 }
             }
             take(g);
+            if let Some(h) = self.deck(x, z) {
+                take(Ground {
+                    h,
+                    dx: 0.0,
+                    dz: 0.0,
+                    surf: surf::ROAD,
+                    ..g
+                });
+            }
         }
         best.or(low).expect("ground or a strip")
     }

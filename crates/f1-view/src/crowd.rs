@@ -95,7 +95,8 @@ impl CrowdView {
                     .collect(),
             }
         });
-        for q in crowd.people.iter().filter(|q| q.on) {
+        let staff = world.staff.iter().map(|s| &s.who);
+        for q in crowd.people.iter().chain(staff).filter(|q| q.on) {
             let at = DVec3::from_array(q.p);
             let d = eyes.iter().map(|e| e.distance(at)).fold(f64::MAX, f64::min);
             if d > FAR {

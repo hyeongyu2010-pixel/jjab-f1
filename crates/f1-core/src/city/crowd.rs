@@ -100,6 +100,32 @@ const OUT: [[f64; 2]; 4] = [[0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]];
 /// 사람들을 모으는 거리.
 const CLOSE: f64 = 80.0;
 
+impl Person {
+    /// 제자리에 서 있는 사람.
+    pub fn standing(p: [f64; 3], f: [f64; 2], look: u32) -> Person {
+        Person {
+            p,
+            f,
+            mood: Mood::Walk,
+            speed: 0.0,
+            gait: 0.0,
+            look,
+            road: false,
+            on: true,
+            v: [0.0; 3],
+            plan: Plan::Side {
+                b: 0,
+                side: 0,
+                fwd: true,
+            },
+            inset: 2.0,
+            pace: 1.3,
+            chosen: 0.0,
+            stuck: 0.0,
+        }
+    }
+}
+
 impl Crowd {
     pub fn new(c: &City, roads: Arc<Roads>, count: usize) -> Crowd {
         let mut sum = 0.0;
@@ -121,24 +147,8 @@ impl Crowd {
             })
             .collect();
         let idle = Person {
-            p: [0.0, -500.0, 0.0],
-            f: [0.0, 1.0],
-            mood: Mood::Walk,
-            speed: 0.0,
-            gait: 0.0,
-            look: 0,
-            road: false,
             on: false,
-            v: [0.0; 3],
-            plan: Plan::Side {
-                b: 0,
-                side: 0,
-                fwd: true,
-            },
-            inset: 2.0,
-            pace: 1.3,
-            chosen: 0.0,
-            stuck: 0.0,
+            ..Person::standing([0.0, -500.0, 0.0], [0.0, 1.0], 0)
         };
         Crowd {
             roads,

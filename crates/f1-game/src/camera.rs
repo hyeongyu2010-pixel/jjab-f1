@@ -96,6 +96,8 @@ pub struct Rig {
     fov: f64,
     /// Camera shake from events, fades out.
     pub shake: f64,
+    /// 0..1: raised over the police cars behind the player.
+    over: f64,
     cut: bool,
     chase: Option<Chase>,
     tv: Option<TvPost>,
@@ -113,6 +115,7 @@ impl Default for Rig {
             orbit: Orbit::default(),
             fov: 62.,
             shake: 0.,
+            over: 0.,
             cut: true,
             chase: None,
             tv: None,
@@ -186,8 +189,22 @@ impl Rig {
                 1.5 - p.crouch * 0.4
             };
             let target = DVec3::new(p.p[0], p.p[1] + h, p.p[2]);
+            let ride = world.lift.filter(|l| l.who == input.player);
+            if let Some(v) = ride.and(track.city.as_ref()).and_then(|c| c.tower()) {
+                // turn to the coast and downtown, so that one steps out towards them
+                let [x, z] = v.turn(0.85, -0.53);
+                let by = (jsmath::atan2(x, z) - self.orbit.yaw + std::f64::consts::PI)
+                    .rem_euclid(std::f64::consts::TAU)
+                    - std::f64::consts::PI;
+                self.orbit.yaw += by * (dt * 2.5).min(1.);
+                if ride.is_some_and(|l| l.up) {
+                    self.orbit.pitch += (0.34 - self.orbit.pitch) * (dt * 0.5).min(1.);
+                }
+            }
             let at = match self.foot {
-                Some(f) if f.distance(target) < 12. => f.lerp(target, (dt * 16.).min(1.)),
+                Some(f) if ride.is_none() && f.distance(target) < 12. => {
+                    f.lerp(target, (dt * 16.).min(1.))
+                }
                 _ => target,
             };
             self.foot = Some(at);
@@ -281,8 +298,20 @@ impl Rig {
                     0.,
                     jsmath::cos(y) * jsmath::cos(op),
                 );
+                let blocked = world.wanted() > 0
+                    && world.cars.iter().any(|o| {
+                        let (x, z) = (o.p[0] - c.p[0], o.p[2] - c.p[2]);
+                        let back = x * dir.x + z * dir.z;
+                        let side = (x * dir.z - z * dir.x).abs();
+                        o.id != c.id
+                            && back > 1.5
+                            && back < q.d + 4.
+                            && side < 2.6
+                            && (o.p[1] - c.p[1]).abs() < 3.
+                    });
+                self.over += (f64::from(u8::from(blocked)) - self.over) * (dt * 3.).min(1.);
                 let mut a = DVec3::new(c.p[0], q.h, c.p[2]) + dir * q.d;
-                a.y += height + jsmath::sin(op) * q.d;
+                a.y += height + jsmath::sin(op) * q.d + self.over * 2.3;
                 self.ground.i = c.loc.i;
                 let gh = world.terrain.ground(track, a.x, a.z, a.y, &mut self.ground) + 0.35;
                 a.y = a.y.max(gh);
@@ -389,13 +418,10 @@ impl Rig {
         }
         // Indoors the camera stays between the walls.
         if let Some(city) = &track.city {
-            let [x, y, z] = camera.target.to_array();
-            if let Some(v) = city.venue_at(x, z, y) {
-                let p = camera.position;
-                let q = v.local(p.x, p.z);
-                let (hx, hz) = (v.half[0] - 0.4, v.half[1] - 0.4);
-                let q = v.world(q[0].clamp(-hx, hx), q[1].max(-hz));
-                camera.position = DVec3::new(q[0], p.y.min(v.floor + v.h - 0.3), q[1]);
+            let lift = on_foot && world.lift.is_some_and(|l| l.who == input.player);
+            let (at, eye) = (camera.target.to_array(), camera.position.to_array());
+            if let Some(p) = city.indoors(at, eye, lift) {
+                camera.position = DVec3::from_array(p);
             }
         }
         camera.near = if self.mode == COCKPIT && player.mode == PlayerMode::Drive {
@@ -405,7 +431,9 @@ impl Rig {
         };
         self.fov += (fov - self.fov) * if self.cut { 1. } else { (dt * 5.).min(1.) };
         camera.fov = self.fov as f32;
-        let cut = std::mem::take(&mut self.cut);
+        // no motion blur from the speed of the lift
+        let ride = world.lift.is_some_and(|l| l.who == input.player);
+        let cut = std::mem::take(&mut self.cut) || ride;
         View {
             camera,
             dof,

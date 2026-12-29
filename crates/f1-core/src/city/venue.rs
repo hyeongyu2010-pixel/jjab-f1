@@ -2,7 +2,7 @@
 //!
 //! 건물 좌표 `(x, z)`: 앞면은 `+z`이고 길을 본다. `x`는 격자의 `u` 방향이다.
 
-use super::{heading, land, unwarp, warp, Post, Wall, CURB};
+use super::{heading, land, tower, unwarp, warp, Post, Wall, CURB};
 use crate::jsmath::{cos, sin};
 use crate::vehicles::VehicleId;
 
@@ -12,6 +12,8 @@ pub enum VenueKind {
     Bank,
     Police,
     Paint,
+    /// 해온타워. 로비와 전망대가 있다.
+    Tower,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,7 +37,16 @@ pub(super) const READY: bool = true;
 pub const APRON: f64 = 5.0;
 
 /// `(종류, 이름, u, v, 반 너비, 반 깊이, 높이)`. 앞면이 `v + 반 깊이`다.
-const PLAN: [(VenueKind, &str, f64, f64, f64, f64, f64); 4] = [
+const PLAN: [(VenueKind, &str, f64, f64, f64, f64, f64); 5] = [
+    (
+        VenueKind::Tower,
+        "해온타워",
+        620.0,
+        -140.0,
+        27.0,
+        27.0,
+        14.0,
+    ),
     (
         VenueKind::Showroom,
         "모토 아델",
@@ -267,12 +278,16 @@ impl Venue {
                 (SPLIT[DOOR + 1] - SPLIT[DOOR]) * 0.5,
             ),
             VenueKind::Paint => (0.0, 3.4),
+            VenueKind::Tower => (0.0, tower::DOOR),
             _ => (0.0, 1.6),
         }
     }
 
     /// 단단한 벽과 기둥.
     pub(super) fn solids(&self) -> (Vec<Wall>, Vec<Post>) {
+        if self.kind == VenueKind::Tower {
+            return tower::solids(self);
+        }
         let [hx, hz] = self.half;
         let (y0, y1) = (self.floor - 3.0, self.floor + self.h + 0.8);
         let wall = |a: [f64; 2], b: [f64; 2]| Wall {

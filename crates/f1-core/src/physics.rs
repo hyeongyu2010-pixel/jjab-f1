@@ -403,6 +403,8 @@ pub struct Car {
     pub damage: f64,
     pub dm: Damage,
     pub dents: Vec<Dent>,
+    /// 부딪혀도 서로 조금만 찌그러진다 (경찰차).
+    pub soft: bool,
     pub lost: [bool; 4],
     pub dead: bool,
     pub dent_n: u32,
@@ -534,6 +536,7 @@ impl Car {
             hit: 0.0,
             damage: 0.0,
             dm: Damage::default(),
+            soft: false,
             dents: Vec::with_capacity(25),
             lost: [false; 4],
             dead: false,
@@ -1212,8 +1215,9 @@ pub fn collide(a: &mut Car, b: &mut Car, rnd: &mut dyn FnMut() -> f64) -> f64 {
     let s = -vn;
     a.hit = m::max(a.hit, s);
     b.hit = m::max(b.hit, s);
-    a.dent(rax, raz, -nx, -nz, s * 0.8, vt, 0.0, rnd);
-    b.dent(rbx, rbz, nx, nz, s * 0.8, -vt, 0.0, rnd);
+    let k = if a.soft || b.soft { 0.3 } else { 0.8 };
+    a.dent(rax, raz, -nx, -nz, s * k, vt, 0.0, rnd);
+    b.dent(rbx, rbz, nx, nz, s * k, -vt, 0.0, rnd);
     if ua {
         smash(a, b, s, rnd);
     }

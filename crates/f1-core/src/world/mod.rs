@@ -19,6 +19,7 @@ mod drive;
 mod events;
 mod foot;
 mod heist;
+mod lift;
 mod net;
 mod parked;
 mod police;
@@ -26,6 +27,7 @@ mod race;
 mod repair;
 mod rng;
 mod service;
+mod staff;
 mod traffic;
 mod types;
 mod tyres;
@@ -36,10 +38,12 @@ use std::sync::Arc;
 
 pub use events::{Event, EventKind, FlyStage, FsdNotice, RopeNotice};
 pub use heist::{Break, Heist};
+pub use lift::Lift;
 pub use parked::Parked;
 pub use police::{Crime, Police};
 pub use rng::Rng;
 pub use service::Broken;
+pub use staff::Staff;
 pub use traffic::{Guide, Traffic};
 pub use types::*;
 pub(crate) use tyres::grip_limit;
@@ -192,6 +196,10 @@ pub struct World {
     pub crowd: Option<Box<crate::city::crowd::Crowd>>,
     /// 슈퍼카 매장.
     pub heist: Option<Box<Heist>>,
+    /// 움직이는 중인 해온타워의 승강기.
+    pub lift: Option<Lift>,
+    /// 건물 안의 사람들.
+    pub staff: Vec<Staff>,
     pub police: Option<Box<Police>>,
     /// 도시 지도에 찍은 목적지.
     pub guide: Option<Guide>,
@@ -238,6 +246,7 @@ impl World {
             w.start_heist();
             w.start_police();
             w.start_crowd();
+            w.start_staff();
         }
         w
     }
@@ -290,6 +299,8 @@ impl World {
             parked: None,
             crowd: None,
             heist: None,
+            lift: None,
+            staff: Vec::new(),
             police: None,
             guide: None,
             net: None,
@@ -819,6 +830,7 @@ impl World {
             self.crowd_tick(h);
             self.traffic_tick(h);
             self.heist_tick(h);
+            self.staff_tick(h);
             self.police_tick(h);
             if self.tk % 25 == 0 {
                 self.parked_tick();
@@ -826,6 +838,7 @@ impl World {
         }
         self.collisions();
         self.step_ped(h);
+        self.lift_tick(h);
         self.step_npcs(h);
         self.trans(h);
         if self.phase == Phase::Warmup {

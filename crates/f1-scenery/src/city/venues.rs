@@ -46,21 +46,21 @@ fn plates(venues: &[Venue]) -> Texture {
 }
 
 /// 건물 좌표로 상자와 면을 쌓는다.
-struct Shell<'a> {
-    v: &'a Venue,
-    m: Mesh,
+pub(super) struct Shell<'a> {
+    pub v: &'a Venue,
+    pub m: Mesh,
 }
 
 impl Shell<'_> {
     /// 가운데 `(x, z)`, 반 크기, 바닥에서 잰 높이.
-    fn cube(&mut self, at: [f64; 2], half: [f64; 2], y: [f64; 2], c: [f32; 3]) {
+    pub fn cube(&mut self, at: [f64; 2], half: [f64; 2], y: [f64; 2], c: [f32; 3]) {
         let o = self.v.world(at[0], at[1]);
         let f = self.v.floor;
         cuboid(&mut self.m, o, self.v.ang, half, f + y[0], f + y[1], c);
     }
 
     /// 건물 좌표의 네 점. 앞에서 보아 반시계 방향.
-    fn face(&mut self, p: [[f64; 3]; 4], c: [f32; 3]) {
+    pub fn face(&mut self, p: [[f64; 3]; 4], c: [f32; 3]) {
         let q = p.map(|[x, y, z]| {
             let [a, b] = self.v.world(x, z);
             [a, self.v.floor + y, b]
@@ -113,7 +113,7 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
         ..Default::default()
     });
     let vc = b.shared.vc;
-    for v in &s.city.venues {
+    for v in s.city.venues.iter().filter(|v| v.kind != VenueKind::Tower) {
         let [hx, hz] = v.half;
         let h = v.h;
         let mut out = Shell {
@@ -133,13 +133,13 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
             m: Mesh::default(),
         };
         let wall = hex(match v.kind {
-            VenueKind::Showroom => "#26282c",
+            VenueKind::Showroom | VenueKind::Tower => "#26282c",
             VenueKind::Bank => "#cfc6b4",
             VenueKind::Police => "#d9dee3",
             VenueKind::Paint => "#8b8f92",
         });
         let pale = hex(match v.kind {
-            VenueKind::Showroom => "#6f747a",
+            VenueKind::Showroom | VenueKind::Tower => "#8f8a82",
             VenueKind::Bank => "#e6dcc8",
             VenueKind::Paint => "#b9bdbf",
             _ => "#dfe1e3",
@@ -201,7 +201,7 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
         }
         // 바닥
         let tile = hex(match v.kind {
-            VenueKind::Showroom => "#4a4f55",
+            VenueKind::Showroom | VenueKind::Tower => "#6d6b68",
             VenueKind::Bank => "#b8a88e",
             VenueKind::Police => "#aeb4b8",
             VenueKind::Paint => "#8d9091",
@@ -218,18 +218,41 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
         apron(&mut out, s);
         front(&mut out, &mut glow, v, wall);
         match v.kind {
+            VenueKind::Tower => {}
             VenueKind::Showroom => {
                 for p in s.city.pads.iter().filter(|p| p.inside) {
                     let at = v.local(p.p[0], p.p[2]);
                     floor.disc(at, 3.05, 0.014, hex("#d8dce0"));
-                    floor.disc(at, 2.85, 0.018, hex("#8c9299"));
+                    floor.disc(at, 2.85, 0.018, hex("#c3c2be"));
+                    glow.cube(at, [1.5, 0.12], [h - 0.12, h - 0.05], [1.0; 3]);
+                    glow.cube(at, [0.12, 1.5], [h - 0.12, h - 0.05], [1.0; 3]);
+                    room.cube(at, [1.7, 1.7], [h - 0.06, h - 0.03], hex("#17181a"));
                 }
                 for x in [-12.6, 12.6] {
                     room.cube([x, -2.0], [0.3, 0.3], [0.0, h], hex("#2b2e33"));
                 }
                 room.cube([0.0, -14.2], [2.1, 0.55], [0.0, 1.05], hex("#1c1e22"));
                 room.cube([0.0, -14.2], [2.2, 0.65], [1.05, 1.12], hex("#c9a45c"));
-                room.cube([0.0, -hz + 0.12], [8.0, 0.1], [2.4, 4.6], hex("#c9a45c"));
+                room.cube([0.0, -hz + 0.12], [8.0, 0.1], [2.3, 4.7], hex("#c9a45c"));
+                room.cube([0.0, -hz + 0.2], [7.7, 0.1], [2.45, 4.55], hex("#0c0d10"));
+                // 나무 살과 그 사이의 간접 조명
+                let wood = hex("#6b4a32");
+                for side in [-1.0, 1.0] {
+                    for i in 0..14 {
+                        let x = side * (9.4 + f64::from(i) * 0.95);
+                        room.cube([x, -hz + 0.16], [0.3, 0.1], [0.2, h - 0.6], wood);
+                    }
+                    for i in 0..5 {
+                        let z = -12.5 + f64::from(i) * 5.6;
+                        let x = side * (hx - 0.12);
+                        room.cube([x, z], [0.08, 2.4], [0.3, h - 0.9], hex("#3a3c40"));
+                        glow.cube([x, z + 2.8], [0.06, 0.05], [0.3, h - 0.9], [1.0; 3]);
+                    }
+                    for z in [-15.2, 14.6] {
+                        plant(&mut room, [side * (hx - 1.4), z]);
+                    }
+                    plant(&mut room, [side * 3.6, -14.4]);
+                }
             }
             VenueKind::Bank => {
                 for x in [-(hx + 3.0) * 0.5, (hx + 3.0) * 0.5] {
@@ -280,6 +303,20 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
             },
             0.16,
         );
+        if v.kind == VenueKind::Showroom {
+            // 안쪽 벽의 이름판
+            board(
+                &mut plate,
+                &Board {
+                    a: v.world(-7.2, -hz + 0.34),
+                    b: v.world(7.2, -hz + 0.34),
+                    y0: v.floor + 2.6,
+                    y1: v.floor + 4.4,
+                    uv: [0.0, 1.0 - (row + 1.0) * 0.25, 1.0, 1.0 - row * 0.25],
+                },
+                0.03,
+            );
+        }
         let id = glam::DMat4::IDENTITY;
         b.add_mesh("venue", out.m, vc, id, BOTH);
         b.add_mesh("venue", room.m, inner, id, (false, true));
@@ -289,13 +326,43 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
     }
 }
 
+/// 화분에 심은 키 큰 풀.
+fn plant(o: &mut Shell, at: [f64; 2]) {
+    o.cube(at, [0.36, 0.36], [0.0, 0.62], hex("#e8e4dc"));
+    let [x, z] = at;
+    for i in 0..11 {
+        let a = f64::from(i) * 2.4;
+        let (s, c) = (sin(a), cos(a));
+        let r = 0.45 + f64::from(i % 3) * 0.18;
+        let y = 1.35 + f64::from(i % 4) * 0.24;
+        let green = hex(["#3f6b3a", "#55843f", "#2f5a35"][i as usize % 3]);
+        let p = |k: f64, w: f64, y: f64| [x + c * r * k - s * w, y, z + s * r * k + c * w];
+        let blade = [
+            p(0.1, 0.05, 0.6),
+            p(0.1, -0.05, 0.6),
+            p(0.7, -0.09, y),
+            p(0.7, 0.09, y),
+        ];
+        let tip = [
+            blade[3],
+            blade[2],
+            p(1.25, -0.01, y - 0.12),
+            p(1.25, 0.01, y - 0.12),
+        ];
+        for q in [blade, tip] {
+            o.face(q, green);
+            o.face([q[3], q[2], q[1], q[0]], green);
+        }
+    }
+}
+
 /// 안벽을 바깥벽에서 살짝 뗀다.
 fn near([x, y, z]: [f64; 3]) -> [f64; 3] {
     [x * 0.999, y, z * 0.999]
 }
 
 /// 앞마당과 길까지의 경사로.
-fn apron(o: &mut Shell, s: &Site) {
+pub(super) fn apron(o: &mut Shell, s: &Site) {
     let v = o.v;
     let [hx, hz] = v.half;
     let wide = hx
@@ -331,10 +398,16 @@ fn apron(o: &mut Shell, s: &Site) {
         }
     };
     let out = |f: f64| hz + 0.5 + (APRON - 0.51) * f;
+    // 타워는 모서리가 둥글어서 안쪽부터 깐다
+    let start = if v.kind == VenueKind::Tower {
+        hz - 14.0
+    } else {
+        hz
+    };
     patch(
         -wide,
         wide,
-        &[hz, out(0.0), out(0.25), out(0.5), out(0.75), out(1.0)],
+        &[start, out(0.0), out(0.25), out(0.5), out(0.75), out(1.0)],
     );
     if wide > hx + 1.0 {
         patch(-wide, -hx - 0.3, &[0.05, hz * 0.5, hz]);

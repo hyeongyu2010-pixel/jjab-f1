@@ -106,6 +106,7 @@ impl World {
             ][k];
             let i = self.add_car(SpecPatch::EMPTY, TyreId::Soft, kind, None);
             self.entries[i].livery = Some(LIVERY.map(String::from));
+            self.cars[i].soft = true;
             self.entries[i].badge = Badge::Police;
             units.push(Unit {
                 id: self.cars[i].id,
@@ -570,17 +571,18 @@ impl World {
             };
             let lat = [-dir[1], dir[0]];
             let seat = [
-                [-1.5, 0.0],
+                [-3.4, 0.0],
                 [1.0, 2.7],
                 [1.0, -2.7],
-                [5.0, 0.8],
-                [-1.0, 2.9],
-                [-1.0, -2.9],
+                [4.6, 0.8],
+                [-3.6, 2.6],
+                [-3.6, -2.6],
             ][k];
             let lead = (d / (cv.abs() + 12.0)).min(1.2);
-            let reach = if speed > 3.0 { 1.0 } else { 0.35 };
-            vmax = vmax.min(speed + 7.0 + d * 0.5);
-            if speed < 2.0 && d < 6.5 {
+            let reach = if speed > 3.0 { 1.0 } else { 0.7 };
+            // 가까이서는 들이받지 않고 밀어붙인다
+            vmax = vmax.min(speed + 1.8 + (d - 7.0).max(0.0) * 0.45);
+            if speed < 2.0 && d < 7.2 {
                 vmax = 0.0;
             }
             [

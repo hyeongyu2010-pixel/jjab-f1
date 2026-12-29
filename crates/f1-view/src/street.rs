@@ -25,6 +25,7 @@ pub struct Street {
     cab: Option<(MeshId, MaterialId)>,
     glass: Option<Glass>,
     beacon: Option<Beacon>,
+    lift: Option<(MeshId, MaterialId)>,
 }
 
 struct Glass {
@@ -88,6 +89,38 @@ impl Street {
         self.cabs(r, world, near);
         self.showroom(r, world, near);
         self.beacons(r, world, near);
+        self.cabin(r, world);
+    }
+
+    /// The lift of the tower while somebody rides it.
+    fn cabin(&mut self, r: &mut Renderer, world: &World) {
+        use f1_core::city::tower::{CABIN, CABIN_HALF};
+        let (Some(l), Some(v)) = (
+            world.lift,
+            world.track.city.as_ref().and_then(|c| c.tower()),
+        ) else {
+            return;
+        };
+        let (mesh, material) = *self.lift.get_or_insert_with(|| {
+            let k = 2.0 * CABIN_HALF as f32;
+            (
+                r.add_mesh(room(k, 2.9)),
+                r.add_material(Material {
+                    emissive: [0.16, 0.155, 0.14],
+                    roughness: 0.35,
+                    double_sided: true,
+                    cast_shadow: false,
+                    ..Default::default()
+                }),
+            )
+        });
+        let [x, z] = v.world(0.0, CABIN);
+        let at = DVec3::new(x, v.floor + l.height(), z);
+        r.draw(
+            mesh,
+            material,
+            DMat4::from_translation(at) * DMat4::from_rotation_y(-v.ang),
+        );
     }
 
     /// The glass of the showroom, its splinters and the alarm lamps.
@@ -280,4 +313,52 @@ fn splinter() -> MeshData {
         indices: vec![0, 1, 2],
         ..Default::default()
     }
+}
+
+/// The inside of a lift: panels, a lamp in the ceiling and a floor.
+fn room(size: f32, high: f32) -> MeshData {
+    let k = size / 2.0;
+    let mut m = MeshData::default();
+    let mut face = |p: [[f32; 3]; 4], n: [f32; 3], c: [f32; 3]| {
+        let at = m.vertices.len() as u32;
+        m.vertices.extend(p.map(|position| Vertex {
+            position,
+            normal: n,
+            uv: [0.0; 2],
+            color: [c[0], c[1], c[2], 1.0],
+        }));
+        m.indices.extend([at, at + 1, at + 2, at, at + 2, at + 3]);
+    };
+    let (steel, dark) = ([0.42, 0.44, 0.45], [0.12, 0.13, 0.14]);
+    let side = |a: [f32; 2], b: [f32; 2], y: [f32; 2]| {
+        [
+            [a[0], y[0], a[1]],
+            [b[0], y[0], b[1]],
+            [b[0], y[1], b[1]],
+            [a[0], y[1], a[1]],
+        ]
+    };
+    let c = [[-k, -k], [k, -k], [k, k], [-k, k]];
+    let n = [
+        [0.0, 0.0, 1.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0],
+        [1.0, 0.0, 0.0],
+    ];
+    for i in 0..4 {
+        let (a, b) = (c[i], c[(i + 1) % 4]);
+        face(side(a, b, [0.0, 0.9]), n[i], dark);
+        face(side(a, b, [0.9, high]), n[i], steel);
+    }
+    face(
+        [[-k, 0.0, k], [k, 0.0, k], [k, 0.0, -k], [-k, 0.0, -k]],
+        [0.0, 1.0, 0.0],
+        dark,
+    );
+    face(
+        [[-k, high, -k], [k, high, -k], [k, high, k], [-k, high, k]],
+        [0.0, -1.0, 0.0],
+        [2.2, 2.1, 1.9],
+    );
+    m
 }
