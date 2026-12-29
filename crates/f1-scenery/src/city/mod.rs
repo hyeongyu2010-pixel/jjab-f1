@@ -33,11 +33,21 @@ const TILE: f64 = 256.0;
 #[derive(Default)]
 pub(crate) struct Layer {
     tiles: BTreeMap<(i32, i32), Mesh>,
+    /// 타일이 보통의 몇 배로 큰지에서 1을 뺀 값.
+    wide: u8,
 }
 
 impl Layer {
+    fn wide(times: u8) -> Layer {
+        Layer {
+            wide: times - 1,
+            ..Layer::default()
+        }
+    }
+
     fn at(&mut self, x: f64, z: f64) -> &mut Mesh {
-        let key = |v: f64| (v / TILE).floor() as i32;
+        let size = TILE * f64::from(self.wide + 1);
+        let key = |v: f64| (v / size).floor() as i32;
         self.tiles.entry((key(z), key(x))).or_default()
     }
 
@@ -50,6 +60,22 @@ impl Layer {
     ) {
         for mesh in self.tiles.into_values() {
             b.add_mesh(label, mesh, material, glam::DMat4::IDENTITY, shadow);
+        }
+    }
+
+    /// 이 거리 안에서만 보이는 작은 것들.
+    fn flush_near(
+        self,
+        b: &mut Builder,
+        label: &'static str,
+        material: MaterialId,
+        shadow: (bool, bool),
+        distance: f32,
+    ) {
+        let from = b.chunks.len();
+        self.flush(b, label, material, shadow);
+        for c in &mut b.chunks[from..] {
+            c.anim = Anim::Near(distance);
         }
     }
 }

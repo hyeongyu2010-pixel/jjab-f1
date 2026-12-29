@@ -126,8 +126,7 @@ pub fn walls(b: &mut Builder) {
     let (mut posts, mut stakes, mut tyres) = (Vec::new(), Vec::new(), Vec::new());
     const CH: usize = 60;
     for sg in [1.0, -1.0] {
-        for a in (0..n).step_by(CH) {
-            let m = CH.min(n - a);
+        for (a, m) in crate::barriers::spans(t, sg, CH) {
             let i = (a + (m >> 1)) % n;
             let s = t.s_signed(i);
             if sg == t.pit.side && s > t.pit.a - 30.0 && s < t.pit.b + 30.0 {

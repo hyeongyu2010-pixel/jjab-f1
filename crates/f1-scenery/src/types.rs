@@ -199,6 +199,8 @@ pub enum Anim {
     /// A distant stand-in for this circuit around the city, hidden while the
     /// circuit itself is shown.
     StandIn(u8),
+    /// Small detail, drawn only within this distance.
+    Near(f32),
 }
 
 /// One retained mesh.

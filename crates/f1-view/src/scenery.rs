@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use f1_core::track::{Loc, Track};
+use f1_core::world::Loose;
 use f1_render::glam::{DMat4, DVec3, Mat3, Quat};
 use f1_render::{
     Blend, Camera, DrawItem, Extra, Instance, InstanceSetId, Lod, Material, MaterialId, MeshData,
@@ -39,6 +40,8 @@ pub struct SceneryFrame<'a> {
     pub lights: u32,
     /// Map target marker.
     pub beacon: Option<DVec3>,
+    /// Street things knocked away.
+    pub loose: &'a [Loose],
     /// The car the tow rope can hook (view 1).
     pub aim: Option<DVec3>,
 }
@@ -48,11 +51,20 @@ struct ChunkDraw {
     material: MaterialId,
     transform: DMat4,
     anim: scenery::Anim,
+    bounds: scenery::Aabb,
 }
 
 struct Level {
     set: InstanceSetId,
     distance: f32,
+}
+
+/// What it takes to rebuild a group without the things that were knocked away.
+struct Light {
+    group: usize,
+    mesh: MeshId,
+    material: MaterialId,
+    instances: Vec<Instance>,
 }
 
 struct GroupDraw {
@@ -81,6 +93,9 @@ pub struct SceneryView {
     variants: HashMap<(usize, bool, bool), MaterialId>,
     chunks: Vec<ChunkDraw>,
     groups: Vec<GroupDraw>,
+    light: Vec<Light>,
+    /// Knocked away: the item, its place in `light` and the instance.
+    flung: Vec<(usize, usize, usize)>,
     grass: GrassState,
     detail: Option<scenery::Detail>,
     lamps: Vec<MaterialId>,
@@ -329,6 +344,7 @@ impl SceneryView {
             material,
             transform: c.transform,
             anim: c.anim,
+            bounds: c.bounds,
         });
     }
 
@@ -368,6 +384,16 @@ impl SceneryView {
                 }
             })
             .collect();
+        if scenery::LIGHT.contains(&g.label) {
+            let lod = &g.lods[0];
+            let material = self.variant(r, lod.material.0, g.cast_shadow, g.receive_shadow);
+            self.light.push(Light {
+                group: self.groups.len(),
+                mesh: self.meshes[self.meshes.len() - 1 - g.coarser.len()],
+                material,
+                instances,
+            });
+        }
         self.groups.push(GroupDraw {
             levels,
             center: g.center,
@@ -450,20 +476,102 @@ impl SceneryView {
             let transform = match c.anim {
                 scenery::Anim::Wheel => c.transform * DMat4::from_rotation_z(self.wheel),
                 scenery::Anim::StandIn(k) if self.shown == Some(k) => continue,
+                scenery::Anim::Near(limit) => {
+                    let away = |p: DVec3| p.distance(p.clamp(c.bounds.min, c.bounds.max)) as f32;
+                    if frame.cameras.iter().all(|q| away(q.position) > limit) {
+                        continue;
+                    }
+                    c.transform
+                }
                 _ => c.transform,
             };
             r.draw(c.mesh, c.material, transform);
         }
+        self.draw_loose(r, track, frame.loose);
         self.draw_groups(r, frame.cameras);
         self.draw_grass(r, track, frame.cameras);
         self.draw_markers(r, frame);
+    }
+
+    /// Takes knocked away things out of their groups and draws them where they fly.
+    fn draw_loose(&mut self, r: &mut Renderer, track: &Track, loose: &[Loose]) {
+        let Some(city) = track.city.as_ref().filter(|_| !self.light.is_empty()) else {
+            return;
+        };
+        let mut stale: Vec<usize> = Vec::new();
+        self.flung.retain(|&(item, light, _)| {
+            let away = loose.iter().any(|l| l.item == item);
+            if !away {
+                stale.push(light);
+            }
+            away
+        });
+        for l in loose {
+            if self.flung.iter().any(|f| f.0 == l.item) {
+                continue;
+            }
+            let p = DVec3::from_array(city.furniture[l.item].p);
+            let found = self.light.iter().enumerate().find_map(|(k, q)| {
+                let near = |i: &Instance| i.transform.w_axis.truncate().distance(p) < 0.01;
+                q.instances.iter().position(near).map(|i| (k, i))
+            });
+            if let Some((k, i)) = found {
+                self.flung.push((l.item, k, i));
+                stale.push(k);
+            }
+        }
+        stale.sort_unstable();
+        stale.dedup();
+        for k in stale {
+            let q = &self.light[k];
+            let gone = |i: usize| self.flung.iter().any(|f| f.1 == k && f.2 == i);
+            let left: Vec<Instance> = q
+                .instances
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    let mut v = *v;
+                    if gone(i) {
+                        v.transform *= DMat4::from_scale(DVec3::splat(1e-4));
+                    }
+                    v
+                })
+                .collect();
+            let level = &mut self.groups[q.group].levels[0];
+            r.remove_instances(level.set);
+            level.set = r.add_instances(
+                &[Lod {
+                    mesh: q.mesh,
+                    material: q.material,
+                    distance: f32::MAX,
+                }],
+                &left,
+            );
+        }
+        for l in loose {
+            let Some(&(_, k, _)) = self.flung.iter().find(|f| f.0 == l.item) else {
+                continue;
+            };
+            let (s, c) = l.axis.sin_cos();
+            // Lying on its side it rests on its width, not on its axis.
+            let up = 0.2 * l.lean.sin().abs();
+            let m = DMat4::from_translation(DVec3::from_array(l.p) + DVec3::Y * up)
+                * DMat4::from_axis_angle(DVec3::new(c, 0., -s), l.lean)
+                * DMat4::from_rotation_y(l.yaw);
+            r.draw(self.light[k].mesh, self.light[k].material, m);
+        }
     }
 
     /// `scenery.js` `update`: trees switch level a whole cell at a time.
     fn draw_groups(&mut self, r: &mut Renderer, cameras: &[Camera]) {
         for g in &mut self.groups {
             if let [only] = &g.levels[..] {
-                r.draw_instances(only.set);
+                // Half a cell of instances around the centre.
+                let reach = only.distance + 75.;
+                let near = |c: &Camera| (g.center.distance(c.position) as f32) < reach;
+                if cameras.iter().any(near) {
+                    r.draw_instances(only.set);
+                }
                 continue;
             }
             let nearest = cameras

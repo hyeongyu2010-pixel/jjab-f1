@@ -40,6 +40,8 @@ pub(super) const LAWN: [f64; 2] = [396.0, 438.0];
 struct Ground<'a, 'b> {
     s: &'a Site<'b>,
     layer: Layer,
+    /// 넓은 들판.
+    field: Layer,
 }
 
 /// `a`에서 `b`까지 `step` 이하로 나눈 눈금.
@@ -67,12 +69,21 @@ impl Ground<'_, '_> {
     }
 
     fn patch(&mut self, us: &[f64], vs: &[f64], up: f64, x: impl Fn(f64, f64) -> Extra) {
+        self.lay(us, vs, up, x, false);
+    }
+
+    fn lay(&mut self, us: &[f64], vs: &[f64], up: f64, x: impl Fn(f64, f64) -> Extra, wild: bool) {
         for v in vs.windows(2) {
             for u in us.windows(2) {
                 let q = [[u[0], v[0]], [u[0], v[1]], [u[1], v[1]], [u[1], v[0]]]
                     .map(|[u, v]| self.point(u, v, up, x(u, v)));
                 let (cx, cz) = (q[0].p[0], q[0].p[2]);
-                self.layer.at(cx, cz).quad(q);
+                let layer = if wild {
+                    &mut self.field
+                } else {
+                    &mut self.layer
+                };
+                layer.at(cx, cz).quad(q);
             }
         }
     }
@@ -128,7 +139,7 @@ impl Ground<'_, '_> {
                     })
                     .collect();
                 if !low.iter().flatten().any(|&q| q > 0.0) {
-                    self.patch(u, v, 0.0, grass);
+                    self.lay(u, v, 0.0, grass, true);
                     continue;
                 }
                 for j in 0..fv.len() - 1 {
@@ -139,7 +150,7 @@ impl Ground<'_, '_> {
                         }
                         let q =
                             q.map(|(i, j)| self.point(fu[i], fv[j], -low[j][i], grass(0.0, 0.0)));
-                        self.layer.at(q[0].p[0], q[0].p[2]).quad(q);
+                        self.field.at(q[0].p[0], q[0].p[2]).quad(q);
                     }
                 }
             }
@@ -334,6 +345,7 @@ pub(super) fn ground(b: &mut Builder, s: &Site) {
     let mut g = Ground {
         s,
         layer: Layer::default(),
+        field: Layer::wide(5),
     };
     let (nc, nr) = (COLS.len(), ROWS.len());
     let cell = |i: i64, j: i64| -> Option<usize> {
@@ -443,4 +455,5 @@ pub(super) fn ground(b: &mut Builder, s: &Site) {
 
     let m = material(b);
     g.layer.flush(b, "street", m, RECEIVE);
+    g.field.flush(b, "field", m, RECEIVE);
 }

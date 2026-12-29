@@ -543,7 +543,7 @@ impl World {
         let at = self.cars[i].p.map(|v| if v.is_finite() { v } else { 0.0 });
         let on = self.track.city.as_ref().and_then(|c| {
             let q = c.circuits.iter().find(|q| q.depth(at[0], at[2]) > 60.0)?;
-            let o = q.locate(at[0], at[2]);
+            let o = q.locate(at[0], at[2], at[1]);
             let p = q.track.at(o.i as f64 + o.f, 0.0);
             Some(([p.x, p.y, p.z], [p.ax, p.az]))
         });

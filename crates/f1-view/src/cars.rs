@@ -278,7 +278,7 @@ impl Garage {
 
     /// Queues a parked car that only needs to be seen.
     pub fn draw_still(&mut self, r: &mut Renderer, still: &Still, root: DMat4, distance: f64) {
-        let near = distance < 60.0;
+        let near = distance < 34.0;
         let level = &still.levels[usize::from(!near)];
         let shadow = f64::from(r.quality().shadow_far) * 1.1;
         let material = still.materials[usize::from(distance >= shadow)];
@@ -773,12 +773,12 @@ impl CarView {
     fn queue(&self, garage: &mut Garage, r: &mut Renderer, car: &Car, f: Frame, distance: f64) {
         let Some(pose) = &self.pose else { return };
         let step = if self.tiny.is_some() {
-            garage.lod_distance.min(26.0)
+            garage.lod_distance.min(18.0)
         } else {
             garage.lod_distance
         };
         let low = !(f.mine || distance < step);
-        let tiny = self.tiny.as_ref().filter(|_| !f.mine && distance > 70.0);
+        let tiny = self.tiny.as_ref().filter(|_| !f.mine && distance > 45.0);
         let level = match tiny {
             Some(t) => t,
             None if low => &self.far,

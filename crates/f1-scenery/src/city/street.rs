@@ -352,7 +352,7 @@ fn bays(b: &mut Builder, s: &Site) {
         double_sided: true,
         ..Default::default()
     });
-    l.flush(b, "parking bays", m, (false, true));
+    l.flush_near(b, "parking bays", m, (false, true), 260.0);
 }
 
 /// 옥상 광고판.

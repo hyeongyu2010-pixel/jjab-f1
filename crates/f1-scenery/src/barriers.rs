@@ -52,7 +52,7 @@ fn on_deck(t: &Track, i: usize) -> bool {
 }
 
 /// `(first, count)` runs of barrier, leaving out an open gate.
-fn spans(t: &Track, sg: f64, step: usize) -> Vec<(usize, usize)> {
+pub(crate) fn spans(t: &Track, sg: f64, step: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for a in (0..t.n).step_by(step) {
         let end = (a + step).min(t.n);

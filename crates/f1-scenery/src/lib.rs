@@ -35,6 +35,9 @@ use f1_core::track::Track;
 pub use laps::speed_profile;
 pub use types::*;
 
+/// Groups of street things light enough to be knocked away.
+pub const LIGHT: [&str; 5] = ["hydrants", "bins", "easels", "cafe tables", "scooters"];
+
 /// Everything retained for one circuit.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {

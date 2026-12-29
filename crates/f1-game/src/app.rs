@@ -939,6 +939,7 @@ impl App {
                 lines,
                 lights: w.lights,
                 beacon,
+                loose: &w.loose,
                 aim: None,
             };
             view.update(&mut r, &w.track, &frame);

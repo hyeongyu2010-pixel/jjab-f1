@@ -10,16 +10,22 @@ use f1_render::Vec2;
 /// The map canvas of the original.
 const W: f32 = 1100.;
 const H: f32 = 820.;
+/// Half the width of the city with its motorway, and its northern edge.
+const TOWN: Vec2 = Vec2::new(2260., -1500.);
 
 #[derive(Default)]
 pub struct BigMap {
     pub on: bool,
+    /// Whether the open city fills the map, or its circuits are on it too.
+    /// Unset, it follows where the player is.
+    close: Option<bool>,
     shape: Option<(String, MapShape)>,
 }
 
 impl BigMap {
     pub fn toggle(&mut self) {
         self.on = !self.on;
+        self.close = None;
     }
 
     fn shape(&mut self, t: &Track) -> MapShape {
@@ -38,7 +44,7 @@ impl BigMap {
         if !self.on {
             return None;
         }
-        let m = self.shape(&w.track);
+        let mut m = self.shape(&w.track);
         let size = g.size;
         g.layer = 1;
         p.fill(rect(0., 0., size.x, size.y), 0., rgba(15, 17, 19, 0.6));
@@ -74,6 +80,30 @@ impl BigMap {
             .car
             .filter(|_| player.mode == PlayerMode::Drive)
             .and_then(|i| w.index_of(i));
+        let me = match (&player.ped, car) {
+            (Some(q), None) => Some((q.ped.p[0], q.ped.p[2])),
+            (_, Some(i)) => Some((w.cars[i].p[0], w.cars[i].p[2])),
+            _ => None,
+        };
+        let close = w.track.roam && {
+            let in_town = me.is_none_or(|(x, z)| x.abs() < TOWN.x.into() && z > TOWN.y.into());
+            self.close.unwrap_or(in_town)
+        };
+        if w.track.roam {
+            let r = rect(card.right() - 192., card.y + 8., 104., 44.);
+            let text = if close {
+                "전체 보기"
+            } else {
+                "시내 보기"
+            };
+            if g.button(p, id("mapZoom"), r, text, Kind::Soft) {
+                self.close = Some(!close);
+            }
+        }
+        if close {
+            m.k = (1000. / (2. * TOWN.x)).max(m.k);
+            m.off = Vec2::new(550., 410.) - Vec2::new(0., -950.) * m.k;
+        }
         let ap = w
             .fsd_car()
             .and_then(|id| w.index_of(id))
@@ -100,7 +130,8 @@ impl BigMap {
             },
         };
         let s = style(15., 400, rgb(0xc0c6ca));
-        p.clipped(s, card.x + 28. + nw, card.y + 17., width - nw - 120., &hint);
+        let room = if w.track.roam { 230. } else { 120. };
+        p.clipped(s, card.x + 28. + nw, card.y + 17., width - nw - room, &hint);
 
         let area = rect(card.x + 14., card.y + 58., canvas.x, canvas.y);
         let origin = area.pos() + (canvas - Vec2::new(W, H) * k) / 2.;
@@ -166,11 +197,6 @@ impl BigMap {
                 dot(p, to(m.map(c.p[0], c.p[2])), 7., rgb(0x6b747b));
             }
         }
-        let me = match (&player.ped, car) {
-            (Some(q), None) => Some((q.ped.p[0], q.ped.p[2])),
-            (_, Some(i)) => Some((w.cars[i].p[0], w.cars[i].p[2])),
-            _ => None,
-        };
         if let Some((x, z)) = me {
             dot(p, to(m.map(x, z)), 11., RED);
         }
@@ -200,14 +226,21 @@ impl BigMap {
             for v in w.track.city.iter().flat_map(|c| &c.venues) {
                 let q = to(m.map(v.c[0], v.c[1]));
                 dot(p, q, 9., css(super::state::venue_colour(v.kind)));
-                name(p, q.x + 12. * k, q.y - s.height() / 2., v.name);
+                if close {
+                    name(p, q.x + 12. * k, q.y - s.height() / 2., v.name);
+                }
             }
             let places = PLACES.iter().map(|&(name, u, v)| (name, warp(u, v)));
             let circuits = w.track.city.iter().flat_map(|c| &c.circuits).map(|c| {
                 let r = c.rect;
                 (c.track.meta.name, [(r[0] + r[2]) / 2., (r[1] + r[3]) / 2.])
             });
-            for (text, q) in places.chain(circuits) {
+            // From afar only what helps to find the way to a circuit.
+            let places = places
+                .enumerate()
+                .filter(|&(i, (name, _))| close || i == 0 || name.ends_with("나들목"))
+                .map(|q| q.1);
+            for (text, q) in circuits.chain(places) {
                 let q = to(m.map(q[0], q[1]));
                 let x = q.x - p.measure(s, text) / 2.;
                 name(p, x, q.y - s.height() / 2., text);

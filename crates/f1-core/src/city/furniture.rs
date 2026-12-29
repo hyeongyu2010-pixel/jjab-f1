@@ -19,6 +19,13 @@ pub enum Thing {
     Scooter,
 }
 
+impl Thing {
+    /// 차에 치이면 날아가는지.
+    pub fn light(self) -> bool {
+        !matches!(self, Thing::Shelter | Thing::Planter | Thing::Cabinet)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Item {
     pub kind: Thing,

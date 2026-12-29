@@ -37,7 +37,7 @@ impl World {
             let car = self.players[n].car.and_then(|id| self.car(id));
             let here = car.and_then(|c| {
                 city.circuits.iter().enumerate().find_map(|(k, q)| {
-                    let o = q.on_course(c.p[0], c.p[2])?;
+                    let o = q.on_course(c.p[0], c.p[2], c.p[1])?;
                     Some((k, o, c.speed))
                 })
             });
@@ -155,6 +155,8 @@ impl World {
         let Some(c) = &self.track.city else {
             return false;
         };
-        c.circuits.iter().any(|q| q.on_course(p[0], p[2]).is_some())
+        c.circuits
+            .iter()
+            .any(|q| q.on_course(p[0], p[2], p[1]).is_some())
     }
 }

@@ -223,6 +223,8 @@ pub fn trees(b: &mut Builder) {
     }
 
     let tr = &b.g.trees;
+    let gate = b.t.gate.map(|g| [b.t.px[g.at], b.t.pz[g.at]]);
+    let near_gate = |g: [f32; 2], x: f32, z: f32| (g[0] - x).hypot(g[1] - z) < 280.0;
     let dens = jsmath::min(1.0, b.q.trees);
     const CELL: f64 = 170.0;
     // Insertion ordered, as the original's `Map`.
@@ -233,7 +235,11 @@ pub fn trees(b: &mut Builder) {
         if hash(i as f64 * 0.713) > dens {
             continue;
         }
-        let kind = kinds[((f64::from(tr[i + 4]) * 3.0).floor() as usize).min(2)];
+        let mut kind = kinds[((f64::from(tr[i + 4]) * 3.0).floor() as usize).min(2)];
+        // Conifer cards do not stand up to a close look from the access road.
+        if kind == Kind::Conifer && gate.is_some_and(|g| near_gate(g, tr[i], tr[i + 2])) {
+            kind = Kind::Broad;
+        }
         let key = (
             kind,
             (f64::from(tr[i]) / CELL).floor() as i64,

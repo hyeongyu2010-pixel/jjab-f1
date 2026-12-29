@@ -201,6 +201,8 @@ pub struct City {
     pub circuits: Vec<plots::Placed>,
     /// 거리의 살림. 자유 주행에만 있다.
     pub furniture: Vec<furniture::Item>,
+    /// 치이면 날아가는 가벼운 것만.
+    light_grid: Grid,
     /// `(층 도로, 조각)`.
     segs: Vec<(u16, u32)>,
     seg_grid: Grid,
@@ -262,6 +264,7 @@ impl City {
             outer: outer::Outer::default(),
             circuits: Vec::new(),
             furniture: Vec::new(),
+            light_grid: Grid::default(),
             segs: Vec::new(),
             seg_grid: Grid::default(),
             buildings: Vec::new(),
@@ -326,6 +329,16 @@ impl City {
             furniture::landmarks(&c, &mut posts);
             c.walls.extend(walls);
             c.posts.extend(posts);
+            let light = |q: &furniture::Item| {
+                let r = if q.kind.light() {
+                    4.0
+                } else {
+                    f64::NEG_INFINITY
+                };
+                let p = [q.p[0], q.p[2]];
+                seg_rect(p, p, r)
+            };
+            c.light_grid = Grid::new(16.0, &c.furniture.iter().map(light).collect::<Vec<_>>());
         }
         c.wall_grid = Grid::new(
             16.0,
@@ -647,6 +660,11 @@ impl City {
             .at(x, z)
             .iter()
             .map(|&i| &self.walls[i as usize])
+    }
+
+    /// 이 자리 둘레의 가벼운 물건의 번호.
+    pub fn light_at(&self, x: f64, z: f64) -> &[u32] {
+        self.light_grid.at(x, z)
     }
 
     pub fn posts_at(&self, x: f64, z: f64) -> impl Iterator<Item = &Post> {

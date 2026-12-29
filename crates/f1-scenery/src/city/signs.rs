@@ -305,5 +305,5 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
     });
     glass.flush(b, "shopfronts", m, (false, true));
     let vc = b.shared.vc;
-    cloth.flush(b, "awnings", vc, BOTH);
+    cloth.flush_near(b, "awnings", vc, BOTH, 420.0);
 }

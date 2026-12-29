@@ -20,6 +20,7 @@ mod events;
 mod foot;
 mod heist;
 mod lift;
+mod loose;
 mod net;
 mod parked;
 mod police;
@@ -41,6 +42,7 @@ use std::sync::Arc;
 pub use events::{Event, EventKind, FlyStage, FsdNotice, RopeNotice};
 pub use heist::{Break, Heist};
 pub use lift::Lift;
+pub use loose::Loose;
 pub use parked::Parked;
 pub use police::{Crime, Police};
 pub use purse::{price, Deal, Purse, Refusal, BAG, RICH, SPRAY};
@@ -213,6 +215,8 @@ pub struct World {
     pub police: Option<Box<Police>>,
     /// 플레이어마다 도시 둘레의 서킷에서 재는 랩.
     pub visits: Vec<Option<Visit>>,
+    /// 치여서 날아간 거리의 물건.
+    pub loose: Vec<Loose>,
     /// 물에 빠진 차의 `id`와 지난 시간.
     wet: Vec<(usize, f64)>,
     /// 도시 지도에 찍은 목적지.
@@ -319,6 +323,7 @@ impl World {
             purse: None,
             police: None,
             visits: Vec::new(),
+            loose: Vec::new(),
             wet: Vec::new(),
             guide: None,
             net: None,
@@ -824,6 +829,7 @@ impl World {
         }
         if track.roam {
             self.visit_tick(h);
+            self.loose_tick(h);
         }
         for i in 0..self.cars.len() {
             if track.roam && self.cars[i].p[1] < SEA + 2.5 {
