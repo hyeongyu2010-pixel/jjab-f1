@@ -4,6 +4,7 @@
 
 use f1_core::circuits::circuit;
 use f1_core::city::street::ROAM;
+use f1_core::paint::Paint;
 use f1_core::people::Face;
 use f1_core::snapshot::{unpack_cars, NetConfig, NetProfile, RopeRec, Snapshot, CAR_BYTES};
 use f1_core::vehicles::{SpecPatch, TyreId, VehicleId};
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub use engine::net::MAX_PAYLOAD;
 
 /// Version of this protocol. Other versions neither see nor reach each other.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 /// Players in a room.
 pub const MAX_PLAYERS: usize = 8;
 /// Cars in one snapshot (`MAX_CARS`).
@@ -95,6 +96,7 @@ pub struct WireProfile {
     spec: Vec<(String, f64)>,
     cheat: bool,
     col: Option<[String; 3]>,
+    paint: Option<Paint>,
 }
 
 /// Printable text of at most `max` characters.
@@ -141,6 +143,7 @@ impl WireProfile {
                 .collect(),
             cheat: p.cheat,
             col: p.col.clone(),
+            paint: p.pilot.paint,
         }
     }
 
@@ -173,6 +176,7 @@ impl WireProfile {
         pilot.team = self.team.min(f1_core::people::TEAMS.len() - 1);
         pilot.peer = Some(peer);
         pilot.helmet = self.helmet.as_deref().and_then(colour);
+        pilot.paint = self.paint.map(Paint::clean);
         pilot.face = self.face.as_ref().map(|f| Face {
             skin: f.skin.min(5),
             hair: f.hair.min(4),

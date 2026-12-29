@@ -423,7 +423,7 @@ impl App {
     fn stage_car(&mut self) {
         let Some(c) = &self.circuit else { return };
         let s = &self.ui.settings;
-        let kind = setup::vehicle(&s.car);
+        let kind = self.menu_vehicle();
         let tyre =
             f1_core::vehicles::TyreId::from_key(&s.tyre).unwrap_or(f1_core::vehicles::TyreId::Soft);
         let mut car = Car::new(setup::spec(s, kind), tyre, kind);

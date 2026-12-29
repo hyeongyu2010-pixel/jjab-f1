@@ -547,6 +547,11 @@ impl World {
 
     // ------------------------------------------------------------- 조회
 
+    /// Paints car `i`, as a paint shop does; `None` is its factory look.
+    pub fn repaint(&mut self, i: usize, paint: Option<crate::paint::Paint>) {
+        self.entries[i].paint = paint.map(crate::paint::Paint::clean);
+    }
+
     /// `id`인 차의 인덱스.
     pub fn index_of(&self, id: usize) -> Option<usize> {
         match self.cars.get(id) {

@@ -80,7 +80,15 @@ fn the_menu_car_takes_the_model_of_the_vehicle_picked() {
     let me = DriverLook::pilot(&Pilot::new("P1", 1));
     let mut show = |kind: VehicleId| {
         let car = Car::new(SpecPatch::EMPTY, TyreId::Soft, kind);
-        view.showcase(&mut r, &car, &me, "#ffffff", f1_render::DVec3::ZERO, 0.);
+        view.showcase(
+            &mut r,
+            &car,
+            &me,
+            "#ffffff",
+            None,
+            f1_render::DVec3::ZERO,
+            0.,
+        );
         view.eye(car.id)
     };
     let f1 = show(VehicleId::F1);

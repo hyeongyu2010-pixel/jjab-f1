@@ -1,5 +1,6 @@
 //! `ui.js` `UI`: the main menu, its tabs and dialogs.
 mod dialogs;
+mod livery;
 mod online;
 mod tabs;
 
@@ -182,6 +183,7 @@ pub struct Menu {
     pub(crate) rebind: Option<dialogs::Rebind>,
     /// Colour and name changes wait before the 3D preview is rebuilt.
     pub(crate) car_soon: f32,
+    painting: livery::Painting,
     pub(crate) driver_soon: f32,
     pub(crate) chat_draft: String,
 }

@@ -826,6 +826,8 @@ struct Draw {
     a: Canvas,
     m: Canvas,
     k: f64,
+    /// An own paint's colours: lettering in them is kept readable.
+    own: Option<[String; 3]>,
 }
 
 fn path(c: &mut Canvas, p: &[P], close: bool, smooth: bool) {
@@ -974,10 +976,26 @@ impl Draw {
         a.translate(x, y);
         a.scale(1.0, -1.0);
         a.scale(0.01, 0.01);
-        a.fill_style(col);
         a.font(800, h * 100.0, false);
         a.text_align(TextAlign::Center);
         a.text_baseline(TextBaseline::Middle);
+        let mut col = col;
+        if let Some(own) = self.own.as_ref().filter(|c| c.iter().any(|c| c == col)) {
+            // over the body colour; the edge also covers patterns behind it
+            let ground = luminance(&own[0]);
+            if (luminance(col) - ground).abs() < 0.2 {
+                col = if ground > 0.2 { "#121417" } else { "#f2f2ef" };
+            }
+            a.stroke_style(if luminance(col) > 0.2 {
+                "#121417"
+            } else {
+                "#f2f2ef"
+            });
+            a.line_width(h * 16.0);
+            a.round_joins();
+            a.stroke_text(s, 0.0, 0.0, w.map(|w| w * 100.0));
+        }
+        a.fill_style(col);
         a.fill_text(s, 0.0, 0.0, w.map(|w| w * 100.0));
         a.restore();
     }
@@ -1029,13 +1047,21 @@ impl Draw {
 
 /// The drawing atlas of a design: `[colour (sRGB), mask (linear)]`, square.
 /// Top third is the side view, middle front and rear, bottom the top view.
-pub fn draw_atlas(id: &str, name: &str, colors: [&str; 3], size: u32, no: u32) -> [Image; 2] {
+pub fn draw_atlas(
+    id: &str,
+    name: &str,
+    colors: [&str; 3],
+    size: u32,
+    no: u32,
+    own: bool,
+) -> [Image; 2] {
     let ds = design(id).expect("known design");
     let k = f64::from(size) / 2048.0;
     let mut d = Draw {
         a: Canvas::new(size, size),
         m: Canvas::new(size, size),
         k,
+        own: own.then(|| colors.map(str::to_string)),
     };
     d.m.fill_style("#000");
     d.m.fill_rect(0.0, 0.0, f64::from(size), f64::from(size));

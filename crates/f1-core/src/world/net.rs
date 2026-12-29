@@ -294,6 +294,7 @@ impl World {
             let e = &mut self.entries[i];
             e.racer = true;
             e.is_cheat = cheat;
+            e.paint = pilot.paint;
             e.home = Some(pilot);
             e.grid = Some(grid_no);
         }

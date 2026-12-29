@@ -6,6 +6,7 @@ use crate::people::{DriverLook, HumanView, People};
 use crate::ropes::{RopeAssets, RopeView};
 use crate::signals::Signals;
 use crate::weather::WeatherView;
+use f1_core::paint::Paint;
 use f1_core::ped::Ped;
 use f1_core::physics::Car;
 use f1_core::terrain::Terrain;
@@ -175,10 +176,20 @@ impl WorldView {
     fn spawn(&mut self, r: &mut Renderer, world: &World, i: usize, colors: &[String; 3]) {
         let car = &world.cars[i];
         self.forget_other_vehicle(r, car.id, car.kind);
+        let entry = &world.entries[i];
+        // a car painted since (the paint shop) is built again
+        if self
+            .cars
+            .get(&car.id)
+            .is_some_and(|v| !v.painted(entry.paint))
+        {
+            if let Some(v) = self.cars.remove(&car.id) {
+                v.remove(r);
+            }
+        }
         if self.cars.contains_key(&car.id) {
             return;
         }
-        let entry = &world.entries[i];
         let mut look = CarLook::entry(car, entry);
         look.livery = entry.livery.clone();
         look.cheat = entry.is_cheat;
@@ -428,17 +439,24 @@ impl WorldView {
     }
 
     /// The single car on the menu's circuit.
+    #[allow(clippy::too_many_arguments)]
     pub fn showcase(
         &mut self,
         r: &mut Renderer,
         car: &Car,
         me: &DriverLook,
         helmet: &str,
+        paint: Option<Paint>,
         camera: DVec3,
         dt: f64,
     ) {
         // Every menu car has the same id.
         self.forget_other_vehicle(r, car.id, car.kind);
+        if self.cars.get(&car.id).is_some_and(|v| !v.painted(paint)) {
+            if let Some(v) = self.cars.remove(&car.id) {
+                v.remove(r);
+            }
+        }
         if !self.cars.contains_key(&car.id) {
             let mut look = CarLook::new(car.kind);
             look.mine = Some(me.colors.clone());
@@ -446,6 +464,7 @@ impl WorldView {
             look.no = me.no;
             look.team_name = me.team_name.clone();
             look.helmet = Some(helmet.to_string());
+            look.paint = paint;
             let v = CarView::new(&mut self.garage, r, car, &look);
             self.cars.insert(car.id, v);
         }

@@ -168,6 +168,7 @@ pub(crate) fn percent(v: f64) -> String {
 impl Menu {
     pub(crate) fn car_tab(&mut self, g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx, c: &mut Col) {
         c.h2(p, 18., "차량");
+        self.paint_section(g, p, ctx, c);
         for (i, &car) in CARS.iter().enumerate() {
             let s = &*ctx.settings;
             let on = s.car == car.key();

@@ -1,5 +1,6 @@
 //! `ui.js` DEF plus the port's additions, saved through [`SettingsStore`].
 use crate::bindings;
+use f1_core::paint::Paint;
 use f1_render::Quality;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -44,6 +45,8 @@ pub struct Two {
     pub tyre: String,
     /// The player chose the car.
     pub set: bool,
+    /// 2P's own paint per vehicle key.
+    pub paint: BTreeMap<String, Paint>,
 }
 
 /// Room settings the host keeps (`st.net`).
@@ -197,6 +200,8 @@ pub struct Settings {
     pub me: Me,
     pub col: [String; 3],
     pub helmet: String,
+    /// 도색 per vehicle key; a vehicle without one looks as built.
+    pub paint: BTreeMap<String, Paint>,
     pub mode: String,
     pub auto_tow: bool,
     /// `key` or `mouse`.
@@ -290,6 +295,7 @@ impl Default for Settings {
             },
             col: ["#f4f5f7".into(), "#d8291c".into(), "#17191c".into()],
             helmet: "#d8291c".into(),
+            paint: BTreeMap::new(),
             mode: "race".into(),
             auto_tow: false,
             steer: "key".into(),
@@ -307,6 +313,7 @@ impl Default for Settings {
                 name: "2P".into(),
                 tyre: "soft".into(),
                 set: false,
+                paint: BTreeMap::new(),
             },
             net: NetCfg {
                 m: "race".into(),
@@ -454,6 +461,9 @@ impl Settings {
         self.grid = self.grid.clamp(1, 22);
         self.n_ai = self.n_ai.min(21);
         self.me.no = self.me.no.clamp(1, 99);
+        for p in self.paint.values_mut().chain(self.two.paint.values_mut()) {
+            *p = p.clean();
+        }
     }
 
     pub fn to_vec(&self) -> Vec<u8> {

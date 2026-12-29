@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use f1_core::paint::{Paint, PATTERNS};
 use f1_core::people::TEAMS;
 use f1_core::physics::{Car, DriverKind};
 use f1_core::vehicles::VehicleId;
@@ -38,6 +39,8 @@ pub struct CarLook {
     pub team_name: String,
     /// The F1 driver's helmet colour.
     pub helmet: Option<String>,
+    /// The car's own paint, over its livery.
+    pub paint: Option<Paint>,
 }
 
 impl CarLook {
@@ -52,6 +55,7 @@ impl CarLook {
             no: 0,
             team_name: TEAMS[0].name.to_string(),
             helmet: None,
+            paint: None,
         }
     }
 
@@ -66,14 +70,23 @@ impl CarLook {
 
     /// The look of a car in a race.
     pub fn entry(car: &Car, entry: &Entry) -> CarLook {
-        let look = CarLook::new(car.kind);
+        let mut look = CarLook::new(car.kind);
+        look.paint = entry.paint;
         match &entry.home {
             Some(home) => look.pilot(home),
             None => look,
         }
     }
 
+    /// The paint in use: the gold car keeps its gold.
+    fn own_paint(&self) -> Option<Paint> {
+        self.paint.filter(|_| !self.cheat)
+    }
+
     pub fn colors(&self) -> [String; 3] {
+        if let Some(p) = self.own_paint() {
+            return p.colors();
+        }
         let refs = |c: &[String; 3]| [c[0].clone(), c[1].clone(), c[2].clone()];
         let livery = self.livery.as_ref().map(refs);
         let mine = self.mine.as_ref().map(refs);
@@ -253,6 +266,9 @@ impl Garage {
             roughness: CarPaint::ROUGHNESS,
             clearcoat: CarPaint::CLEARCOAT,
             clearcoat_roughness: CarPaint::CLEARCOAT_ROUGHNESS,
+            color: paint.color(),
+            uv_scale: paint.codes().0,
+            normal_scale: paint.codes().1,
             emissive: [x, y, z],
             textures,
             user: paint.uniforms(),
@@ -350,6 +366,7 @@ struct Dash {
 
 pub struct CarView {
     kind: VehicleId,
+    own_paint: Option<Paint>,
     near: Rc<Level>,
     far: Rc<Level>,
     paint: CarPaint,
@@ -375,7 +392,8 @@ impl CarView {
         let far = garage.level(r, id, true);
         let colors = look.colors();
         let tyre = car.compound().col;
-        let paint = CarPaint::new(
+        let own = look.own_paint();
+        let mut paint = CarPaint::new(
             id,
             &near.model,
             colors.clone(),
@@ -384,25 +402,40 @@ impl CarView {
             look.helmet.as_deref(),
             look.cheat,
         );
+        paint.custom = own;
         let c = [colors[0].as_str(), colors[1].as_str(), colors[2].as_str()];
         let mut textures = [None; 4];
         if paint.decal {
             let key = format!(
-                "{}|{}|{}|{c:?}|{}",
-                look.name, look.no, look.team_name, look.cheat
+                "{}|{}|{}|{c:?}|{}|{}",
+                look.name,
+                look.no,
+                look.team_name,
+                look.cheat,
+                own.is_some()
             );
             textures[2] = Some(*garage.decals.entry(key).or_insert_with(|| {
-                let image = decal(&look.name, look.no, &look.team_name, c, look.cheat);
+                let image = decal(
+                    &look.name,
+                    look.no,
+                    &look.team_name,
+                    c,
+                    look.cheat,
+                    own.is_some(),
+                );
                 r.add_texture(upload::texture(image, true))
             }));
         }
         if let Some(d) = design(id.key()) {
             let size = if garage.quality > 0.9 { 2048 } else { 1024 };
             let no = if look.no == 0 { 17 } else { look.no };
-            let key = format!("{}|{c:?}|{size}|{no}", id.key());
+            // a plain paint leaves no graphics in the other two colours
+            let plain = own.is_some_and(|p| PATTERNS[usize::from(p.pattern)] == "없음");
+            let c = if plain { [c[0]; 3] } else { c };
+            let key = format!("{}|{c:?}|{size}|{no}|{}", id.key(), own.is_some());
             let _ = d;
             let [colour, mask] = *garage.atlases.entry(key).or_insert_with(|| {
-                draw_atlas(id.key(), id.def().name, c, size, no)
+                draw_atlas(id.key(), id.def().name, c, size, no, own.is_some())
                     .map(|i| r.add_texture(upload::texture(i, true)))
             });
             textures[2] = Some(colour);
@@ -433,6 +466,7 @@ impl CarView {
         });
         CarView {
             kind: id,
+            own_paint: look.paint,
             near,
             far,
             paint,
@@ -451,6 +485,11 @@ impl CarView {
             root: DMat4::IDENTITY,
             pose: None,
         }
+    }
+
+    /// Whether this view was built with that paint.
+    pub fn painted(&self, paint: Option<Paint>) -> bool {
+        self.own_paint == paint
     }
 
     /// The vehicle this view was built for.
@@ -635,21 +674,23 @@ impl CarView {
             head,
         } = pose.lights;
         let param = [brake, rain, heat, head];
+        let views = if self.reflects {
+            f.views & !PROBE_VIEW
+        } else {
+            f.views
+        };
+        let item = |mesh, material, at, alpha| DrawItem {
+            mesh,
+            material,
+            instance: Instance {
+                transform: at,
+                color: [1.0, 1.0, 1.0, alpha],
+                param,
+            },
+            views,
+        };
         let draw = |r: &mut Renderer, mesh: MeshId, material: MaterialId, at: DMat4| {
-            r.draw_item(DrawItem {
-                mesh,
-                material,
-                instance: Instance {
-                    transform: at,
-                    color: [1.0; 4],
-                    param,
-                },
-                views: if self.reflects {
-                    f.views & !PROBE_VIEW
-                } else {
-                    f.views
-                },
-            });
+            r.draw_item(item(mesh, material, at, 1.0));
         };
         let own = |slot: usize, shared: Option<MeshId>| {
             shared.map(|s| {
@@ -707,7 +748,8 @@ impl CarView {
                 * Node::matrix(wheel)
                 * DMat4::from_rotation_y(yaw)
                 * DMat4::from_rotation_x(pitch);
-            draw(r, mesh, material, at);
+            // the alpha tells the shader this is a wheel, for the rim colour
+            r.draw_item(item(mesh, material, at, 0.5));
         }
         if let (Some(wings), Some(folds)) = (level.winglet, pose.winglets) {
             if self.anim.fold > 0.02 {
