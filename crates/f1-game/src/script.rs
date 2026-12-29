@@ -4,7 +4,8 @@
 //! One command per line, `<seconds> <command> [arguments]`, counted from the
 //! first tick after loading: `down CODE`, `up CODE`, `tap CODE` (keyboard
 //! codes as in the key dialog), `click X Y` (logical pixels), `blur`,
-//! `fsd LEVEL`, `record CAR SECONDS`, `damage AMOUNT` and `log`.
+//! `fsd LEVEL`, `record CAR SECONDS`, `damage AMOUNT`,
+//! `at U V DEGREES` (move the car in the free-roam city) and `log`.
 
 use f1_ui::input::hid;
 
@@ -18,6 +19,7 @@ pub enum Command {
     Fsd(usize),
     Record(String, f64),
     Damage(f64),
+    At([f64; 3]),
     Log,
 }
 
@@ -59,6 +61,7 @@ pub fn parse(text: &str) -> Result<Vec<(u32, Command)>, String> {
                 steps.push((tick, Command::Record(car, number(3)?)));
             }
             "damage" => steps.push((tick, Command::Damage(number(2)?))),
+            "at" => steps.push((tick, Command::At([number(2)?, number(3)?, number(4)?]))),
             "log" => steps.push((tick, Command::Log)),
             _ => return Err(bad()),
         }

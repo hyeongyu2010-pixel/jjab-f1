@@ -13,6 +13,7 @@
 
 pub mod carmodel;
 pub mod carview;
+pub mod citizen;
 mod designs;
 pub mod geom;
 pub mod human;

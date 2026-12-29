@@ -7,7 +7,9 @@ use f1_core::track::Track;
 use f1_core::track_data::RawTrack;
 use f1_core::vehicles::{build_spec, Assist, TyreId, VehicleId};
 use f1_core::weather::WeatherKind;
-use f1_core::world::{GameMode, Klass, Pilot, PitChoice, SecondPlayer, World, WorldOptions};
+use f1_core::world::{
+    Density, GameMode, Klass, Pilot, PitChoice, SecondPlayer, World, WorldOptions,
+};
 use f1_core::{physics::PhysicsContext, world::Rng};
 use f1_scenery as sc;
 use f1_ui::settings::Settings;
@@ -125,6 +127,8 @@ pub fn options(s: &Settings, cheat: bool) -> WorldOptions {
         tyre_sim: s.tyre_sim,
         warmup_lap: s.warmup_lap,
         weather: WeatherKind::from_key(&s.weather).unwrap_or_default(),
+        traffic: Density::from_key(&s.traffic),
+        crowd: Density::from_key(&s.crowd),
     }
 }
 

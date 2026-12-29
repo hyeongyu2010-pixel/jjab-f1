@@ -57,10 +57,13 @@ impl Lots<'_> {
     fn put(&mut self, [u0, v0, u1, v1]: [f64; 4], h: f64, style: Style, front: [bool; 4]) -> bool {
         let seed = (self.rng.next_f64() * 4_294_967_295.0) as u32;
         let (u, v) = ((u0 + u1) * 0.5, (v0 + v1) * 0.5);
-        if RESERVED
-            .iter()
-            .any(|r| u1 > r[0] && u0 < r[2] && v1 > r[1] && v0 < r[3])
-        {
+        let over = |r: &[f64; 4]| u1 > r[0] && u0 < r[2] && v1 > r[1] && v0 < r[3];
+        let taken = if self.city.open {
+            super::venue::lots().any(|r| over(&r))
+        } else {
+            RESERVED.iter().any(over)
+        };
+        if taken {
             return false;
         }
         let c = warp(u, v);

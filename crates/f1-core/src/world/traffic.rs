@@ -4,48 +4,53 @@
 //! 제 차로로 돌아간다. 빼앗기면 플레이어의 차가 된다.
 
 use super::*;
+use crate::city::kerb::CIVIL;
+use crate::city::plan::Zone;
 use crate::city::roads::{roads, Light, Roads};
 use crate::city::traffic::{Agent, Body, Drive};
-use crate::city::{unwarp, warp};
+use crate::city::{unwarp, warp, City};
 use crate::physics::TrackQuery;
 
-/// 달리는 차의 수.
-const MOVING: usize = 42;
 /// 이보다 멀어지면 다른 곳에 다시 나타난다.
-const FAR: f64 = 330.0;
-/// 새로 나타나는 거리.
-const NEAR: f64 = 120.0;
+const FAR: f64 = 420.0;
+/// 새로 나타나는 거리. 건물에 가린 자리는 가까워도 된다.
+const HIDDEN: f64 = 90.0;
+const OPEN: f64 = 340.0;
 
 /// 해안로 남쪽 보도에 차를 세우는 줄 (`v`).
 const KERBSIDE: f64 = 376.6;
 
-const KINDS: [VehicleId; 14] = [
-    VehicleId::Sedan,
-    VehicleId::Suv,
-    VehicleId::Sedan,
-    VehicleId::Alpen,
-    VehicleId::Volt,
-    VehicleId::Sedan,
-    VehicleId::Silver,
-    VehicleId::Suv,
-    VehicleId::Sedan,
-    VehicleId::Hook,
-    VehicleId::Volt,
-    VehicleId::Sedan,
-    VehicleId::Stella,
-    VehicleId::Suv,
-];
-
-const PAINTS: [[&str; 3]; 8] = [
-    ["#e9ebec", "#22262b", "#8a9097"],
-    ["#1b1e22", "#3a3f45", "#8a9097"],
-    ["#8d9399", "#22262b", "#d6d9db"],
-    ["#23364f", "#1a1d21", "#9aa6b5"],
-    ["#7a1f22", "#1f2124", "#c9cdd1"],
-    ["#5b6b5a", "#22262b", "#c9cdd1"],
-    ["#d8cfbd", "#3b352c", "#8a8172"],
-    ["#d9a21f", "#22262b", "#f0f0ee"],
-];
+/// 달리는 차와 칠. 그림을 나눠 쓰도록 가짓수를 정해 둔다.
+const FLEET: [(VehicleId, [&str; 3], Badge); 24] = {
+    use Badge::{Civil, Taxi};
+    const CAB: [&str; 3] = ["#e8852a", "#22262b", "#f3f1ea"];
+    [
+        (CIVIL[0].0, CIVIL[0].1, Civil),
+        (CIVIL[1].0, CIVIL[1].1, Civil),
+        (VehicleId::Sedan, CAB, Taxi),
+        (CIVIL[2].0, CIVIL[2].1, Civil),
+        (VehicleId::Van, ["#e9ebec", "#22262b", "#8a9097"], Civil),
+        (CIVIL[3].0, CIVIL[3].1, Civil),
+        (CIVIL[4].0, CIVIL[4].1, Civil),
+        (VehicleId::Bus, ["#2f6fb2", "#e9ebec", "#22262b"], Civil),
+        (CIVIL[5].0, CIVIL[5].1, Civil),
+        (CIVIL[6].0, CIVIL[6].1, Civil),
+        (VehicleId::Sedan, CAB, Taxi),
+        (VehicleId::Truck, ["#2b5d8c", "#c9d2d8", "#22262b"], Civil),
+        (CIVIL[7].0, CIVIL[7].1, Civil),
+        (CIVIL[8].0, CIVIL[8].1, Civil),
+        (CIVIL[9].0, CIVIL[9].1, Civil),
+        (VehicleId::Van, ["#3a4654", "#22262b", "#8a9097"], Civil),
+        (CIVIL[10].0, CIVIL[10].1, Civil),
+        (CIVIL[11].0, CIVIL[11].1, Civil),
+        (VehicleId::Sedan, CAB, Taxi),
+        (CIVIL[0].0, CIVIL[0].1, Civil),
+        (VehicleId::Truck, ["#d9d4c7", "#3d7a4a", "#22262b"], Civil),
+        (CIVIL[1].0, CIVIL[1].1, Civil),
+        (VehicleId::Stella, ["#c9ccd0", "#191b1e", "#c2281f"], Civil),
+        (CIVIL[2].0, CIVIL[2].1, Civil),
+    ]
+};
 
 /// 지도에 찍은 목적지와 거기까지의 길.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,7 +75,35 @@ pub struct Traffic {
     /// 운전자마다 차의 `id`.
     ids: Vec<usize>,
     state: Vec<State>,
+    /// 아무에게도 보이지 않은 시간.
+    unseen: Vec<f64>,
+    /// 차로마다 얼마나 붐비는지.
+    busy: Vec<f64>,
     rng: Rng,
+}
+
+/// 도심과 큰길은 붐비고 주택가는 한산하다. 큰길의 안쪽 차로는 비워 둔다.
+fn busyness(c: &City, r: &Roads) -> Vec<f64> {
+    r.lanes
+        .iter()
+        .map(|l| {
+            let (p, _) = l.path.at(l.path.len * 0.5);
+            let [u, v] = unwarp(p[0], p[2]);
+            let zone = [[30.0, 0.0], [-30.0, 0.0], [0.0, 30.0], [0.0, -30.0]]
+                .iter()
+                .filter_map(|d| c.block_at(u + d[0], v + d[1]))
+                .map(|b| match c.blocks[b].zone {
+                    Zone::Tower => 2.2,
+                    Zone::Shops | Zone::Plaza => 1.7,
+                    Zone::Waterfront => 1.4,
+                    Zone::Park | Zone::Dome | Zone::Flats => 0.9,
+                    Zone::Harbour | Zone::Houses => 0.45,
+                })
+                .fold(0.4, f64::max);
+            let road = if l.limit > 12.0 { 1.4 } else { 0.7 };
+            zone * road * if l.q < 2.5 { 0.5 } else { 1.0 } * l.path.len
+        })
+        .collect()
 }
 
 impl World {
@@ -89,18 +122,25 @@ impl World {
             drive: Drive::new(roads()),
             ids: Vec::new(),
             state: Vec::new(),
+            unseen: Vec::new(),
+            busy: Vec::new(),
             rng: Rng::new((self.rng.clone().next_f64() * 4e9) as u32),
         };
-        for k in 0..MOVING {
+        if let Some(c) = &self.track.city {
+            t.busy = busyness(c, &t.drive.roads);
+        }
+        let count = match self.options.traffic {
+            Density::Few => 46,
+            Density::Normal => 90,
+            Density::Many => 132,
+        };
+        for k in 0..count {
             let mut driver = Pilot::new("시민", 100 + k as u32);
             driver.team = k % people::TEAMS.len();
-            let i = self.add_car(
-                SpecPatch::EMPTY,
-                TyreId::Medium,
-                KINDS[k % KINDS.len()],
-                Some(driver),
-            );
-            self.entries[i].livery = Some(PAINTS[(k * 5 + k / 8) % PAINTS.len()].map(String::from));
+            let (kind, paint, badge) = FLEET[k % FLEET.len()];
+            let i = self.add_car(SpecPatch::EMPTY, TyreId::Medium, kind, Some(driver));
+            self.entries[i].livery = Some(paint.map(String::from));
+            self.entries[i].badge = badge;
             let c = &mut self.cars[i];
             c.driver = DriverKind::Ai;
             c.kin = true;
@@ -109,18 +149,19 @@ impl World {
             c.p = [0.0, -500.0, 0.0];
             t.ids.push(c.id);
             t.state.push(State::Drive);
+            t.unseen.push(0.0);
             let hl = c.d.hl;
             let rng = &mut t.rng;
             let mut a = t.drive.agent(0, 0.0, hl, &mut || rng.next_f64());
             a.on = false;
             t.drive.agents.push(a);
-            self.spawn_agent(&mut t, k, 25.0);
+            self.spawn_agent(&mut t, k, true);
         }
         self.traffic = Some(Box::new(t));
     }
 
     /// 사람이 보고 있는 자리들.
-    fn eyes(&self) -> Vec<[f64; 3]> {
+    pub(super) fn eyes(&self) -> Vec<[f64; 3]> {
         self.players
             .iter()
             .filter_map(|p| match (p.car, &p.ped) {
@@ -131,8 +172,20 @@ impl World {
             .collect()
     }
 
-    /// `k`번 차를 플레이어에게서 `near` m 넘게 떨어진 차로에 다시 놓는다.
-    fn spawn_agent(&mut self, t: &mut Traffic, k: usize, near: f64) -> bool {
+    /// `p`가 누구에게도 보이지 않는지. 아주 먼 곳은 보이지 않는 셈이다.
+    pub(super) fn hidden(&self, eyes: &[[f64; 3]], p: [f64; 3]) -> bool {
+        let Some(city) = &self.track.city else {
+            return false;
+        };
+        eyes.iter().all(|e| {
+            let d = hypot(e[0] - p[0], e[2] - p[2]);
+            d > OPEN || d > HIDDEN && !city.sees([e[0], e[1] + 2.4, e[2]], [p[0], p[1] + 1.2, p[2]])
+        })
+    }
+
+    /// `k`번 차를 플레이어 둘레의 보이지 않는 차로에 다시 놓는다.
+    /// `first`면 경기를 시작할 때라 보여도 된다.
+    fn spawn_agent(&mut self, t: &mut Traffic, k: usize, first: bool) -> bool {
         let Some(i) = self.index_of(t.ids[k]) else {
             return false;
         };
@@ -142,33 +195,50 @@ impl World {
                 .map(|e| hypot(e[0] - x, e[2] - z))
                 .fold(f64::MAX, f64::min)
         };
-        let lanes: Vec<usize> = (0..t.drive.roads.lanes.len())
+        let long = self.cars[i].kind.long();
+        let mut total = 0.0;
+        let lanes: Vec<(usize, f64)> = (0..t.drive.roads.lanes.len())
             .filter(|&l| {
-                let pts = &t.drive.roads.lanes[l].path.pts;
-                pts.iter().step_by(4).any(|p| away(p[0], p[2]) < FAR - 40.0)
+                let l = &t.drive.roads.lanes[l];
+                (!long || l.limit > 12.0)
+                    && l.path
+                        .pts
+                        .iter()
+                        .step_by(4)
+                        .any(|p| away(p[0], p[2]) < FAR - 40.0)
+            })
+            .map(|l| {
+                total += t.busy.get(l).copied().unwrap_or(1.0);
+                (l, total)
             })
             .collect();
-        if lanes.is_empty() {
-            return false;
-        }
-        for _ in 0..40 {
-            let lane =
-                lanes[((t.rng.next_f64() * lanes.len() as f64) as usize).min(lanes.len() - 1)];
+        for _ in 0..if first { 40 } else { 12 } {
+            let at = t.rng.next_f64() * total;
+            let Some(&(lane, _)) = lanes.iter().find(|l| l.1 >= at) else {
+                return false;
+            };
             let path = &t.drive.roads.lanes[lane].path;
             let s = t.rng.next_f64() * (path.len - 24.0).max(1.0);
             let (p, _) = path.at(s);
             let d = away(p[0], p[2]);
-            let free = self
-                .cars
-                .iter()
-                .all(|c| (c.p[1] - p[1]).abs() > 3.0 || hypot(c.p[0] - p[0], c.p[2] - p[2]) > 13.0);
-            if d < near || d > FAR - 40.0 || !free {
+            let hl = self.cars[i].d.hl;
+            let free = self.cars.iter().all(|c| {
+                (c.p[1] - p[1]).abs() > 3.0
+                    || hypot(c.p[0] - p[0], c.p[2] - p[2]) > 8.5 + hl + c.d.hl
+            });
+            let ok = if first {
+                d > 22.0
+            } else {
+                self.hidden(&eyes, p)
+            };
+            if d > FAR - 40.0 || !free || !ok {
                 continue;
             }
-            let hl = self.cars[i].d.hl;
             let rng = &mut t.rng;
             t.drive.agents[k] = t.drive.agent(lane, s, hl, &mut || rng.next_f64());
             t.state[k] = State::Drive;
+            t.unseen[k] = 0.0;
+            t.drive.agents[k].wide = long;
             let c = &mut self.cars[i];
             c.repair();
             c.driver = DriverKind::Ai;
@@ -228,7 +298,9 @@ impl World {
             w.om = a.v / rw;
             w.rot += w.om * h;
         }
-        TrackQuery::locate(&*track, c.p[0], c.p[2], c.p[1], c.loc.i, &mut c.loc);
+        if h == 0.0 || (self.tk as usize + k) % 8 == 0 {
+            TrackQuery::locate(&*track, c.p[0], c.p[2], c.p[1], c.loc.i, &mut c.loc);
+        }
         c.loc.h = g.h;
     }
 
@@ -242,6 +314,8 @@ impl World {
                 .map(|e| hypot(e[0] - p[0], e[2] - p[2]))
                 .fold(f64::MAX, f64::min)
         };
+        // 다시 놓을 자리를 찾는 일은 한 번에 조금씩 한다
+        let mut budget = if self.tk % 4 == 0 { 2 } else { 0 };
         for k in 0..t.ids.len() {
             let Some(i) = self.index_of(t.ids[k]) else {
                 continue;
@@ -264,8 +338,18 @@ impl World {
                         t.state[k] = State::Hit(0.0);
                         t.drive.agents[k].on = false;
                         c.kin = false;
-                    } else if far > FAR || !t.drive.agents[k].on {
-                        self.spawn_agent(&mut t, k, NEAR);
+                    } else {
+                        if (self.tk as usize + k) % 50 == 0 {
+                            let p = c.p;
+                            let still = t.drive.agents[k].still > 75.0;
+                            let gone = (far > 200.0 || still) && self.hidden(&eyes, p);
+                            t.unseen[k] = if gone { t.unseen[k] + 50.0 * h } else { 0.0 };
+                        }
+                        let lost = far > FAR || t.unseen[k] > 5.0 || !t.drive.agents[k].on;
+                        if lost && budget > 0 {
+                            budget -= 1;
+                            self.spawn_agent(&mut t, k, false);
+                        }
                     }
                 }
                 State::Hit(s) => {
@@ -275,13 +359,13 @@ impl World {
                     if s > 2.5 && !bad && c.r[4] > 0.85 {
                         self.rejoin(&mut t, k, i);
                     } else if far > 160.0 {
-                        self.spawn_agent(&mut t, k, NEAR);
+                        self.spawn_agent(&mut t, k, false);
                     }
                 }
                 State::Taken => {
                     let free = !own && c.rope.is_none() && !c.towed && !c.wait_tow;
                     if free && !last && far > FAR && c.speed < 0.5 {
-                        self.spawn_agent(&mut t, k, NEAR);
+                        self.spawn_agent(&mut t, k, false);
                     }
                 }
             }
@@ -290,7 +374,7 @@ impl World {
             let mut bodies: Vec<Body> = Vec::with_capacity(self.cars.len() + 2);
             for c in &self.cars {
                 let agent = t.ids.iter().position(|&id| id == c.id);
-                if c.air != 0 {
+                if c.air != 0 || c.p[1] < -400.0 {
                     continue;
                 }
                 bodies.push(Body {
@@ -298,7 +382,8 @@ impl World {
                     v: [c.v[0], c.v[2]],
                     f: [-c.r[2], -c.r[8]],
                     hl: c.d.hl,
-                    hw: c.d.hw,
+                    // 길가에 바르게 선 차는 바로 옆을 지나갈 수 있다
+                    hw: if c.parked && c.asleep { 0.7 } else { c.d.hw },
                     agent: agent.filter(|&k| t.drive.agents[k].on),
                 });
             }
@@ -310,6 +395,18 @@ impl World {
                         f: [0.0, 1.0],
                         hl: 0.5,
                         hw: 0.5,
+                        agent: None,
+                    });
+                }
+            }
+            for q in self.crowd.iter().flat_map(|c| &c.people) {
+                if q.on && q.road {
+                    bodies.push(Body {
+                        p: q.p,
+                        v: [0.0; 2],
+                        f: q.f,
+                        hl: 0.4,
+                        hw: 0.4,
                         agent: None,
                     });
                 }
@@ -394,6 +491,24 @@ impl World {
             .sum();
     }
 
+    /// 첫 플레이어의 차를 도시 격자의 `(u, v)`에 세운다. 시험용.
+    pub fn place_at(&mut self, u: f64, v: f64, degrees: f64) {
+        let Some(city) = self.track.city.clone() else {
+            return;
+        };
+        let Some(i) = self.players[0].car.and_then(|id| self.index_of(id)) else {
+            return;
+        };
+        let a = degrees * std::f64::consts::PI / 180.0;
+        let [x, z] = warp(u, v);
+        let g = city.street_level(x, z);
+        self.stand_at(
+            i,
+            [x, g.h, z],
+            [crate::jsmath::cos(a), crate::jsmath::sin(a)],
+        );
+    }
+
     /// 차를 가장 가까운 차로에 바로 세운다.
     pub(crate) fn put_on_road(&mut self, i: usize) {
         let r = roads();
@@ -404,7 +519,7 @@ impl World {
     }
 
     /// 차를 `p`의 땅 위에 `f`를 보게 세운다.
-    fn stand_at(&mut self, i: usize, p: [f64; 3], f: [f64; 2]) {
+    pub(super) fn stand_at(&mut self, i: usize, p: [f64; 3], f: [f64; 2]) {
         let track = self.track.clone();
         let Some(city) = track.city.as_ref() else {
             return;

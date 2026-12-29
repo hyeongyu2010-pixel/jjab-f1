@@ -96,6 +96,31 @@ impl City {
         }
     }
 
+    /// `a`에서 `b`가 벽에 가리지 않고 보이는지.
+    pub fn sees(&self, a: [f64; 3], b: [f64; 3]) -> bool {
+        let d: [f64; 3] = std::array::from_fn(|k| b[k] - a[k]);
+        let n = (hypot(d[0], d[2]) / 8.0).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let f = (k as f64 + 0.5) / n as f64;
+            let (x, z) = (a[0] + d[0] * f, a[2] + d[2] * f);
+            for w in self.walls_at(x, z) {
+                let e = [w.b[0] - w.a[0], w.b[1] - w.a[1]];
+                let det = d[0] * e[1] - d[2] * e[0];
+                if det.abs() < 1e-9 {
+                    continue;
+                }
+                let q = [w.a[0] - a[0], w.a[1] - a[2]];
+                let t = (q[0] * e[1] - q[1] * e[0]) / det;
+                let s = (q[0] * d[2] - q[1] * d[0]) / det;
+                let y = a[1] + d[1] * t;
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&s) && y > w.y0 && y < w.y1 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// 걷는 사람을 벽과 기둥 밖으로. 발의 높이가 `p[1]`이다.
     pub(crate) fn push_ped(&self, p: &mut [f64; 3], v: &mut [f64; 3]) {
         const R: f64 = 0.42;

@@ -3,7 +3,9 @@
 //! 난수는 고정 씨앗이고 삼각함수는 [`crate::jsmath`]라서 온라인의 모든 컴퓨터에서
 //! 같은 도시가 나온다.
 
+pub mod crowd;
 pub mod grid;
+pub mod kerb;
 pub mod lots;
 pub mod plan;
 pub mod roads;
@@ -11,6 +13,7 @@ mod solid;
 pub mod street;
 pub mod strip;
 pub mod traffic;
+pub mod venue;
 
 use std::sync::{Arc, OnceLock};
 
@@ -21,6 +24,7 @@ pub use lots::{Building, Style};
 pub use plan::Zone;
 use plan::{COLS, PROMENADE, ROWS, SHORE};
 use strip::{On, Strip, StripKind};
+use venue::{Pad, Pane, Venue, VenueKind};
 
 /// 보도 높이.
 pub const CURB: f64 = 0.14;
@@ -161,12 +165,24 @@ pub struct City {
     wall_grid: Grid,
     pub posts: Vec<Post>,
     post_grid: Grid,
+    /// 자유 주행의 도시.
+    pub open: bool,
+    /// 들어갈 수 있는 건물과 그 유리, 세워 둔 차. 시가지 서킷의 도시에는 없다.
+    pub venues: Vec<Venue>,
+    pub panes: Vec<Pane>,
+    pub pads: Vec<Pad>,
 }
 
 /// 한 번만 만들어 함께 쓴다.
 pub fn city() -> Arc<City> {
     static CITY: OnceLock<Arc<City>> = OnceLock::new();
-    CITY.get_or_init(|| Arc::new(City::new())).clone()
+    CITY.get_or_init(|| Arc::new(City::new(false))).clone()
+}
+
+/// 자유 주행의 도시. 관중석 자리에 건물이 서고, 들어갈 수 있는 건물이 있다.
+pub fn open() -> Arc<City> {
+    static CITY: OnceLock<Arc<City>> = OnceLock::new();
+    CITY.get_or_init(|| Arc::new(City::new(true))).clone()
 }
 
 fn seg_rect(a: [f64; 2], b: [f64; 2], pad: f64) -> Rect {
@@ -193,7 +209,7 @@ fn ramp(a: f64, b: f64, x: f64) -> f64 {
 }
 
 impl City {
-    fn new() -> City {
+    fn new(open: bool) -> City {
         let (blocks, cells) = blocks();
         let mut c = City {
             blocks,
@@ -206,10 +222,25 @@ impl City {
             wall_grid: Grid::default(),
             posts: Vec::new(),
             post_grid: Grid::default(),
+            open,
+            venues: if open && venue::READY {
+                venue::venues()
+            } else {
+                Vec::new()
+            },
+            panes: Vec::new(),
+            pads: Vec::new(),
         };
         c.index_strips();
         c.open_walls();
         c.buildings = lots::fill(&c);
+        for (i, v) in c.venues.iter().enumerate() {
+            let (walls, posts) = v.solids();
+            c.walls.extend(walls);
+            c.posts.extend(posts);
+            c.panes.extend(v.panes(i));
+            c.pads.extend(v.pads(i));
+        }
         c.strip_walls();
         for b in &c.buildings {
             let k = b.k;
@@ -478,7 +509,13 @@ impl City {
             });
         }
         if !open {
-            take(self.street_level(x, z));
+            let mut g = self.street_level(x, z);
+            for v in &self.venues {
+                if let Some([h, dx, dz]) = v.level(x, z, g.h) {
+                    (g.h, g.dx, g.dz, g.surf) = (h, dx, dz, surf::ROAD);
+                }
+            }
+            take(g);
         }
         best.or(low).expect("ground or a strip")
     }
@@ -496,6 +533,17 @@ impl City {
         o.ny = l;
         o.nz = -g.dz * l;
         g
+    }
+
+    pub fn venue(&self, kind: VenueKind) -> Option<&Venue> {
+        self.venues.iter().find(|v| v.kind == kind)
+    }
+
+    /// 이 자리를 덮는 건물.
+    pub fn venue_at(&self, x: f64, z: f64, y: f64) -> Option<&Venue> {
+        self.venues
+            .iter()
+            .find(|v| v.inside(x, z, 0.0) && y > v.floor - 1.0 && y < v.floor + v.h)
     }
 
     pub fn walls_at(&self, x: f64, z: f64) -> impl Iterator<Item = &Wall> {

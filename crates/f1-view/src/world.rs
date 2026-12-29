@@ -2,9 +2,11 @@
 
 use crate::cars::{CarLook, CarView, Frame, Garage};
 use crate::crew::Crew;
+use crate::crowd::CrowdView;
 use crate::people::{DriverLook, HumanView, People};
 use crate::ropes::{RopeAssets, RopeView};
 use crate::signals::Signals;
+use crate::street::Street;
 use crate::weather::WeatherView;
 use f1_core::ped::Ped;
 use f1_core::physics::Car;
@@ -12,7 +14,7 @@ use f1_core::terrain::Terrain;
 use f1_core::track::Loc;
 use f1_core::track::Track;
 use f1_core::vehicles::VehicleId;
-use f1_core::world::{GameMode, Pilot, PlayerMode, World};
+use f1_core::world::{Badge, GameMode, Pilot, PlayerMode, World};
 use f1_gen::carview::DashInfo;
 use f1_render::glam::DVec3;
 use f1_render::{Camera, Renderer, PROBE_VIEW};
@@ -76,6 +78,8 @@ pub struct WorldView {
     stage_time: f64,
     weather: WeatherView,
     signals: Signals,
+    street: Street,
+    crowd: CrowdView,
 }
 
 impl WorldView {
@@ -94,6 +98,8 @@ impl WorldView {
             stage_time: 0.0,
             weather: WeatherView::default(),
             signals: Signals::default(),
+            street: Street::default(),
+            crowd: CrowdView::default(),
         }
     }
 
@@ -118,6 +124,8 @@ impl WorldView {
         self.aim_time = [0.0; 2];
         r.probe = None;
         self.weather.clear(r);
+        self.street.clear();
+        self.garage.trim(r);
     }
 
     /// The driver's eye of a car, for the cockpit and hood cameras.
@@ -182,6 +190,7 @@ impl WorldView {
         let mut look = CarLook::entry(car, entry);
         look.livery = entry.livery.clone();
         look.cheat = entry.is_cheat;
+        look.civil = entry.badge != Badge::None;
         let mine = world.players.first().is_some_and(|p| p.me == car.id);
         if mine {
             look.mine = Some(colors.clone());
@@ -231,6 +240,10 @@ impl WorldView {
                 .filter(|&n| d.eyes.get(n).is_some_and(|e| e.inside))
                 .map_or(0, |n| 1 << n);
             let dash = (inside != 0).then(|| Self::dash(world, i));
+            // a car waiting below the city to be used
+            if car.p[1] < -400.0 {
+                continue;
+            }
             let Some(v) = self.cars.get_mut(&car.id) else {
                 continue;
             };
@@ -261,6 +274,8 @@ impl WorldView {
             .draw(r, world, d, |id| cars.get(&id).map(CarView::root));
         let at: Vec<DVec3> = d.eyes.iter().map(|e| e.camera.position).collect();
         self.signals.draw(r, world, &at);
+        self.street.draw(&mut self.garage, r, world, &at);
+        self.crowd.draw(r, world, &at);
         if world.options.mode != GameMode::Time && !world.track.roam {
             let count = r.quality().npc;
             let eyes: Vec<DVec3> = d.eyes.iter().map(|e| e.camera.position).collect();

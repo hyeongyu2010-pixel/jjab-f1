@@ -130,6 +130,38 @@ pub struct WorldOptions {
     pub warmup_lap: bool,
     /// 오프로드 트랙의 날씨. 맑음이면 원본과 같고 다른 트랙에서는 무시한다.
     pub weather: WeatherKind,
+    /// 자유 주행 도시의 차와 사람의 수.
+    pub traffic: Density,
+    pub crowd: Density,
+}
+
+/// 많고 적음.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Density {
+    Few,
+    Normal,
+    #[default]
+    Many,
+}
+
+impl Density {
+    pub fn from_key(key: &str) -> Density {
+        match key {
+            "few" => Density::Few,
+            "normal" => Density::Normal,
+            _ => Density::Many,
+        }
+    }
+}
+
+/// 도시의 차가 맡은 일. 그리는 쪽이 지붕의 등을 고른다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Badge {
+    /// 경기에 나온 차.
+    #[default]
+    None,
+    Civil,
+    Taxi,
 }
 
 impl Default for WorldOptions {
@@ -157,6 +189,8 @@ impl Default for WorldOptions {
             tyre_sim: false,
             warmup_lap: false,
             weather: WeatherKind::Clear,
+            traffic: Density::Many,
+            crowd: Density::Many,
         }
     }
 }
@@ -444,6 +478,7 @@ pub struct Entry {
     /// 타이어 안내와 AI 피트 상태.
     pub tyre: super::TyreRace,
     pub warm: super::WarmState,
+    pub badge: Badge,
 }
 
 impl Entry {
@@ -496,6 +531,7 @@ impl Entry {
             no_hail: None,
             tyre: Default::default(),
             warm: Default::default(),
+            badge: Badge::None,
         }
     }
 }

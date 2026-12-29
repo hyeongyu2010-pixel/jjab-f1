@@ -1,6 +1,6 @@
 //! The car, circuit, driver and race tabs.
 use super::*;
-use crate::settings::{ASSISTS, WEATHER};
+use crate::settings::{ASSISTS, DENSITY, WEATHER};
 use f1_core::city::street::ROAM;
 use f1_core::people::TEAMS;
 use f1_core::vehicles::{SliderUnit, CARS, PRESET_NAMES, SLIDERS, TYRES};
@@ -568,7 +568,20 @@ impl Menu {
             s.mode = modes[i].into();
             dirty = true;
         }
-        if !roam {
+        if roam {
+            c.h2(p, 18., "교통량");
+            let sel = DENSITY.iter().position(|d| d.0 == s.traffic);
+            if let Some(i) = c.seg(g, p, "traffic", &DENSITY.map(|d| d.1), sel, false) {
+                s.traffic = DENSITY[i].0.into();
+                dirty = true;
+            }
+            c.h2(p, 18., "보행자");
+            let sel = DENSITY.iter().position(|d| d.0 == s.crowd);
+            if let Some(i) = c.seg(g, p, "crowd", &DENSITY.map(|d| d.1), sel, false) {
+                s.crowd = DENSITY[i].0.into();
+                dirty = true;
+            }
+        } else {
             c.note(
                 p,
                 match s.mode.as_str() {

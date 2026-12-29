@@ -56,6 +56,21 @@ pub fn lod_quality(id: VehicleId, quality: f64) -> f64 {
     }
 }
 
+/// The model of a car in city traffic: 0 near, 1 across the street, 2 far.
+pub fn civil_model(id: VehicleId, step: usize) -> Model {
+    let mut m = model(id, [1.0, 0.4, 0.1][step]);
+    if step > 0 {
+        let n = [0, 18, 9][step];
+        let d = id.def();
+        m.wf = crate::carmodel::plain_wheel(d.rw, 0.22, n);
+        m.wr = crate::carmodel::plain_wheel(d.rw, if id.long() { 0.38 } else { 0.24 }, n);
+        complete(&mut m.wf);
+        complete(&mut m.wr);
+        m.inner = None;
+    }
+    m
+}
+
 fn complete(g: &mut Geo) {
     if g.attr("aO").is_none() {
         g.fill("aO", 1.0);
@@ -104,6 +119,9 @@ pub fn colors(
             "dune" => ["#e6a21a", "#1a1d20", "#c9301f"],
             "monster" => ["#5a1fa8", "#101215", "#7be02a"],
             "hook" => ["#c9281c", "#14171a", "#e8e6df"],
+            "van" => ["#e9ebec", "#22262b", "#8a9097"],
+            "bus" => ["#2f6fb2", "#e9ebec", "#22262b"],
+            "truck" => ["#2b5d8c", "#c9d2d8", "#22262b"],
             _ => ["#d8641c", "#f1f1ee", "#111418"],
         }
     };

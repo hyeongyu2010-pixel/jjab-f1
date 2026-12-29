@@ -44,6 +44,10 @@ pub struct Agent {
     go: bool,
     /// 이 자동 운전이 차를 움직이는지.
     pub on: bool,
+    /// 버스와 화물차: 큰길로만 다닌다.
+    pub wide: bool,
+    /// 서 있는 시간. 신호 대기도 센다.
+    pub still: f64,
 }
 
 /// 앞을 내다보는 거리의 한도 (m).
@@ -74,6 +78,8 @@ impl Agent {
             blocker: None,
             go: false,
             on: true,
+            wide: false,
+            still: 0.0,
         }
     }
 }
@@ -86,12 +92,14 @@ impl Drive {
         }
     }
 
-    fn pick(&self, lane: usize, rnd: &mut dyn FnMut() -> f64) -> usize {
+    fn pick(&self, lane: usize, wide: bool, rnd: &mut dyn FnMut() -> f64) -> usize {
         let next = &self.roads.lanes[lane].next;
         // 직진을 세 배 자주 고른다
-        let w = |k: usize| match self.roads.links[k].turn {
-            Turn::Straight => 3.0,
-            _ => 1.0,
+        let w = |k: usize| {
+            let l = &self.roads.links[k];
+            let narrow = wide && self.roads.lanes[l.to].limit < 12.0;
+            let turn = if l.turn == Turn::Straight { 3.0 } else { 1.0 };
+            turn * if narrow { 0.02 } else { 1.0 }
         };
         let mut at = rnd() * next.iter().map(|&k| w(k)).sum::<f64>();
         for &k in next {
@@ -105,7 +113,7 @@ impl Drive {
 
     /// `lane`의 `s`에서 달리는 차를 만든다.
     pub fn agent(&self, lane: usize, s: f64, hl: f64, rnd: &mut dyn FnMut() -> f64) -> Agent {
-        let next = self.pick(lane, rnd);
+        let next = self.pick(lane, false, rnd);
         let mut a = Agent::new(lane, s, hl, next);
         a.pace = 0.88 + rnd() * 0.24;
         a
@@ -383,6 +391,7 @@ impl Drive {
             let a = &mut self.agents[i];
             a.v = (a.v + a.a * h).max(0.0);
             a.s += a.v * h;
+            a.still = if a.v < 0.3 { a.still + h } else { 0.0 };
             let fade = exp(-a.v * h / 7.0);
             a.off = a.off.map(|v| v * fade);
             let len = self.path(&self.agents[i]).len;
@@ -394,7 +403,7 @@ impl Drive {
             let (lane, link, next) = match a.link {
                 None => {
                     let to = self.roads.links[a.next].to;
-                    (a.lane, Some(a.next), self.pick(to, rnd))
+                    (a.lane, Some(a.next), self.pick(to, a.wide, rnd))
                 }
                 Some(k) => (self.roads.links[k].to, None, a.next),
             };

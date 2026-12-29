@@ -241,7 +241,13 @@ pub struct Settings {
     pub tyre_sim: bool,
     /// Weather of the off-road maps, a key of [`WEATHER`].
     pub weather: String,
+    /// Cars and people of the free-roam city, keys of [`DENSITY`].
+    pub traffic: String,
+    pub crowd: String,
 }
+
+/// How busy the city is.
+pub const DENSITY: [(&str, &str); 3] = [("few", "적음"), ("normal", "보통"), ("many", "많음")];
 
 /// Render resolution choices: lines and name.
 pub const RESOLUTIONS: [(u32, &str); 6] = [
@@ -360,6 +366,8 @@ impl Default for Settings {
             warmup_lap: true,
             tyre_sim: true,
             weather: "clear".into(),
+            traffic: "many".into(),
+            crowd: "many".into(),
         }
     }
 }
@@ -449,6 +457,11 @@ impl Settings {
         c(&mut self.vol, 0., 1., 0.7);
         if !WEATHER.iter().any(|w| w.0 == self.weather) {
             self.weather = "clear".into();
+        }
+        for v in [&mut self.traffic, &mut self.crowd] {
+            if !DENSITY.iter().any(|d| d.0 == *v) {
+                *v = "many".into();
+            }
         }
         self.laps = self.laps.clamp(1, 30);
         self.grid = self.grid.clamp(1, 22);

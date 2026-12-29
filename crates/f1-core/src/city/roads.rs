@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::plan::{Line, COLS, PROMENADE, ROWS};
 use super::strip::{Strip, StripKind};
-use super::{city, warp, City, Spot, CURB};
+use super::{warp, City, Spot, CURB};
 use crate::jsmath::hypot;
 
 /// 교차로 상자에서 정지선까지, 차 앞 끝이 서는 거리.
@@ -19,7 +19,7 @@ const STEP: f64 = 3.0;
 pub type Node = [usize; 2];
 
 /// 진행 방향: 동, 남, 서, 북.
-const DIRS: [[f64; 2]; 4] = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]];
+pub(super) const DIRS: [[f64; 2]; 4] = [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
@@ -173,7 +173,9 @@ fn line(axis: usize, n: usize) -> Line {
 
 pub fn roads() -> Arc<Roads> {
     static ROADS: OnceLock<Arc<Roads>> = OnceLock::new();
-    ROADS.get_or_init(|| Arc::new(Roads::new(&city()))).clone()
+    ROADS
+        .get_or_init(|| Arc::new(Roads::new(&super::open())))
+        .clone()
 }
 
 impl Roads {
@@ -687,7 +689,7 @@ impl Roads {
 }
 
 /// `n`에서 `axis` 방향으로 다음 교차로까지 거리가 있는지 (묶은 블록이면 없다).
-fn street(c: &City, n: Node, axis: usize) -> bool {
+pub(super) fn street(c: &City, n: Node, axis: usize) -> bool {
     let cell = |i: i64, j: i64| -> Option<usize> {
         if i < 0 || j < 0 || i as usize + 1 >= COLS.len() || j as usize >= ROWS.len() {
             return None;
@@ -791,7 +793,7 @@ mod tests {
     #[test]
     fn routes_follow_the_lanes() {
         let r = roads();
-        let c = city();
+        let c = super::super::open();
         let at = |u, v| {
             let [x, z] = warp(u, v);
             [x, c.street_level(x, z).h, z]

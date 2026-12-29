@@ -9,3 +9,5 @@ pub const SUIT: &str = include_str!("shaders/suit.wgsl");
 pub const SKIN: &str = include_str!("shaders/skin.wgsl");
 /// Hair.
 pub const HAIR: &str = include_str!("shaders/hair.wgsl");
+/// People of the city, dressed and walked by the shader.
+pub const CITIZEN: &str = include_str!("shaders/citizen.wgsl");

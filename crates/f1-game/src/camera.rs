@@ -240,6 +240,9 @@ impl Rig {
                     "dune" => Some((6.7, 2.25)),
                     "monster" => Some((9.2, 3.5)),
                     "rally" => Some((6., 1.95)),
+                    "van" => Some((6.8, 2.4)),
+                    "bus" => Some((12.5, 4.2)),
+                    "truck" => Some((9.2, 3.5)),
                     _ => None,
                 };
                 let hook = c.d.hook.is_some();
@@ -337,6 +340,9 @@ impl Rig {
                             "hook" => 2.62,
                             "suv" => 2.1,
                             "volt" => 1.78,
+                            "van" => 2.16,
+                            "bus" => 3.3,
+                            "truck" => 2.75,
                             k if trav => eye[1] + if k == "dune" { 0.52 } else { 0.36 },
                             _ => 1.5,
                         };

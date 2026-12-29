@@ -59,7 +59,7 @@ pub struct PhysicsContext {
     /// 접지력 단계 (`GP`).
     pub grip: Grip,
     /// 플레이어가 바꾼 차량 이름 (`VEH[k].name`), [`VehicleId`] 순서.
-    pub names: [Option<String>; 18],
+    pub names: [Option<String>; 21],
 }
 
 impl PhysicsContext {
@@ -1118,11 +1118,21 @@ pub(crate) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// 부딪힐 수 있는 거리의 제곱. 원본의 차는 늘 34다.
+pub(crate) fn near2(a: &Car, b: &Car) -> f64 {
+    if a.kind.long() || b.kind.long() {
+        let r = a.d.hl + b.d.hl + 0.6;
+        r * r
+    } else {
+        34.0
+    }
+}
+
 /// 차량 간 충돌 (OBB 분리축). 충돌 세기를 돌려준다. 순서에 의존한다.
 pub fn collide(a: &mut Car, b: &mut Car, rnd: &mut dyn FnMut() -> f64) -> f64 {
     let dx = b.p[0] - a.p[0];
     let dz = b.p[2] - a.p[2];
-    if dx * dx + dz * dz > 34.0 || m::abs(a.p[1] - b.p[1]) > 1.4 {
+    if dx * dx + dz * dz > near2(a, b) || m::abs(a.p[1] - b.p[1]) > 1.4 {
         return 0.0;
     }
     let (hl, hw, hl2, hw2) = (a.d.hl, a.d.hw, b.d.hl, b.d.hw);

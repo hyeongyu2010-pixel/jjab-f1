@@ -301,6 +301,10 @@ pub enum VehicleId {
     Stella,
     Hyper,
     Volt,
+    // 도시에서만 만나는 차. 메뉴와 기록에는 없다
+    Van,
+    Bus,
+    Truck,
 }
 
 impl VehicleId {
@@ -346,11 +350,19 @@ impl VehicleId {
             VehicleId::Stella => "stella",
             VehicleId::Hyper => "hyper",
             VehicleId::Volt => "volt",
+            VehicleId::Van => "van",
+            VehicleId::Bus => "bus",
+            VehicleId::Truck => "truck",
         }
     }
 
     pub fn from_key(key: &str) -> Option<VehicleId> {
         VehicleId::ALL.into_iter().find(|v| v.key() == key)
+    }
+
+    /// 원본의 충돌 거리보다 긴 차.
+    pub fn long(self) -> bool {
+        matches!(self, VehicleId::Bus | VehicleId::Truck)
     }
 
     pub fn def(self) -> &'static VehicleDef {
@@ -556,12 +568,12 @@ macro_rules! patch {
 }
 
 /// 차량 18대의 제원 (`VEH`).
-pub fn vehicles() -> &'static [VehicleDef; 18] {
-    static TABLE: OnceLock<[VehicleDef; 18]> = OnceLock::new();
+pub fn vehicles() -> &'static [VehicleDef; 21] {
+    static TABLE: OnceLock<[VehicleDef; 21]> = OnceLock::new();
     TABLE.get_or_init(build_table)
 }
 
-fn build_table() -> [VehicleDef; 18] {
+fn build_table() -> [VehicleDef; 21] {
     use VehicleId as V;
     let f1 = VehicleDef {
         name: "F1. 머신",
@@ -1117,9 +1129,91 @@ fn build_table() -> [VehicleDef; 18] {
         real: Some([2.4, 8.2, 302.0]),
         ..blank(V::Volt)
     });
+    let civic = |id: V, name: &'static str, tag: &'static str, vmax: f64, d: VehicleDef| {
+        road(VehicleDef {
+            name,
+            tag,
+            vlim: Some(vmax),
+            red: 4200.0,
+            up: 3900.0,
+            shape: Shape::Turbo,
+            snd: Some("v8"),
+            drv: Some("후륜"),
+            ..VehicleDef { id, ..d }
+        })
+    };
+    let van = civic(
+        V::Van,
+        "해온. 승합 9",
+        "도시의 승합차",
+        168.0,
+        VehicleDef {
+            a: 1.58,
+            b: 1.62,
+            tf: 1.66,
+            tr: 1.66,
+            rw: 0.35,
+            hcg: 0.72,
+            hr: 0.2,
+            gears: gr(6, 34.0, 190.0, 4200.0),
+            hl: 2.62,
+            hw: 0.98,
+            seat: [-0.42, 0.42, -0.62],
+            spec: patch!(roll: 0.4, hcg: 0.4, mx: 0.9, ice: 150.0, mass: 2150.0, grip: 0.9, cla: 0.6, cda: 0.95, aero_bal: 0.42, bias: 0.6, lock: 37.0, gmax: 1.0),
+            real: Some([11.0, 44.0, 168.0]),
+            ..blank(V::Van)
+        },
+    );
+    let bus = civic(
+        V::Bus,
+        "해온. 시내버스",
+        "도시의 시내버스",
+        112.0,
+        VehicleDef {
+            a: 2.75,
+            b: 2.55,
+            tf: 2.04,
+            tr: 1.9,
+            rw: 0.47,
+            hcg: 1.0,
+            hr: 0.28,
+            gears: gr(6, 24.0, 128.0, 4200.0),
+            hl: 5.45,
+            hw: 1.25,
+            seat: [-0.78, 0.62, -4.2],
+            door: 2.2,
+            floor: [-3.4, 3.4],
+            spec: patch!(roll: 0.3, hcg: 0.42, mx: 0.9, ice: 270.0, mass: 9800.0, grip: 0.8, cla: 0.4, cda: 2.6, aero_bal: 0.42, bias: 0.56, lock: 46.0, gmax: 0.9),
+            real: Some([19.0, 80.0, 112.0]),
+            ..blank(V::Bus)
+        },
+    );
+    let truck = civic(
+        V::Truck,
+        "해온. 냉동탑차 5",
+        "도시의 화물차",
+        132.0,
+        VehicleDef {
+            a: 2.05,
+            b: 1.85,
+            tf: 1.86,
+            tr: 1.74,
+            rw: 0.42,
+            hcg: 0.98,
+            hr: 0.28,
+            gears: gr(6, 27.0, 150.0, 4200.0),
+            hl: 3.6,
+            hw: 1.12,
+            seat: [-0.5, 0.72, -1.75],
+            door: 1.7,
+            spec: patch!(roll: 0.32, hcg: 0.44, mx: 0.9, ice: 190.0, mass: 5200.0, grip: 0.82, cla: 0.4, cda: 1.9, aero_bal: 0.42, bias: 0.58, lock: 42.0, gmax: 0.92),
+            real: Some([17.0, 70.0, 132.0]),
+            ..blank(V::Truck)
+        },
+    );
     [
         f1, gt, suv, tow, hk731, sky, sedan, hook, rally, dune, monster, silver, alpen, verm, nero,
-        stella, hyper, volt,
+        stella, hyper, volt, van, bus, truck,
     ]
 }
 

@@ -14,10 +14,12 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::needless_range_loop)]
 
 mod auto;
+mod crowd;
 mod drive;
 mod events;
 mod foot;
 mod net;
+mod parked;
 mod race;
 mod rng;
 mod service;
@@ -30,6 +32,7 @@ mod weather;
 use std::sync::Arc;
 
 pub use events::{Event, EventKind, FlyStage, FsdNotice, RopeNotice};
+pub use parked::Parked;
 pub use rng::Rng;
 pub use service::Broken;
 pub use traffic::{Guide, Traffic};
@@ -178,6 +181,10 @@ pub struct World {
     pub net: Option<Box<crate::snapshot::NetState>>,
     /// 도시 자유 주행의 시내 차량. 온라인에는 없다.
     pub traffic: Option<Box<Traffic>>,
+    /// 길가에 세워 둔 차.
+    pub parked: Option<Box<Parked>>,
+    /// 도시의 보행자.
+    pub crowd: Option<Box<crate::city::crowd::Crowd>>,
     /// 도시 지도에 찍은 목적지.
     pub guide: Option<Guide>,
 }
@@ -219,6 +226,8 @@ impl World {
         w.settle();
         if w.track.roam {
             w.start_traffic();
+            w.start_parked();
+            w.start_crowd();
         }
         w
     }
@@ -268,6 +277,8 @@ impl World {
             zone,
             obs_peds: Vec::new(),
             traffic: None,
+            parked: None,
+            crowd: None,
             guide: None,
             net: None,
         }
@@ -779,7 +790,11 @@ impl World {
                 && c.hit < 0.05;
         }
         if self.traffic.is_some() {
+            self.crowd_tick(h);
             self.traffic_tick(h);
+            if self.tk % 25 == 0 {
+                self.parked_tick();
+            }
         }
         self.collisions();
         self.step_ped(h);
@@ -1005,7 +1020,8 @@ impl World {
                 }
                 // 대부분의 쌍은 여기서 끝난다 (`collide`의 첫 검사와 같다)
                 let (dx, dz) = (b.p[0] - a.p[0], b.p[2] - a.p[2]);
-                if dx * dx + dz * dz > 34.0 || (a.p[1] - b.p[1]).abs() > 1.4 {
+                if dx * dx + dz * dz > crate::physics::near2(a, b) || (a.p[1] - b.p[1]).abs() > 1.4
+                {
                     continue;
                 }
                 let s = self.bump(i, j);

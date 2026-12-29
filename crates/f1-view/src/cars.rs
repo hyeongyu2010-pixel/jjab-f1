@@ -38,6 +38,8 @@ pub struct CarLook {
     pub team_name: String,
     /// The F1 driver's helmet colour.
     pub helmet: Option<String>,
+    /// City traffic: shares its paint with every car that looks the same.
+    pub civil: bool,
 }
 
 impl CarLook {
@@ -52,6 +54,7 @@ impl CarLook {
             no: 0,
             team_name: TEAMS[0].name.to_string(),
             helmet: None,
+            civil: false,
         }
     }
 
@@ -186,6 +189,9 @@ pub struct Garage {
     levels: HashMap<(VehicleId, bool), Rc<Level>>,
     atlases: HashMap<String, [TextureId; 2]>,
     decals: HashMap<String, TextureId>,
+    civil: HashMap<(VehicleId, usize), Rc<Level>>,
+    /// Shared materials of the city's cars, by vehicle and colours.
+    fleet: HashMap<String, [MaterialId; 2]>,
     shadows: HashMap<VehicleId, Shadow>,
     fsd: HashMap<VehicleId, MeshId>,
     fsd_material: Option<MaterialId>,
@@ -206,6 +212,9 @@ impl Garage {
         for (_, t) in self.decals.drain() {
             r.remove_texture(t);
         }
+        for m in self.fleet.drain().flat_map(|(_, m)| m) {
+            r.remove_material(m);
+        }
     }
 
     /// Registers the car shader. `quality` is the renderer's preset.
@@ -218,6 +227,8 @@ impl Garage {
             levels: HashMap::new(),
             atlases: HashMap::new(),
             decals: HashMap::new(),
+            civil: HashMap::new(),
+            fleet: HashMap::new(),
             shadows: HashMap::new(),
             fsd: HashMap::new(),
             fsd_material: None,
@@ -243,6 +254,39 @@ impl Garage {
             .entry((id, low))
             .or_insert_with(|| Rc::new(Level::new(r, carview::model(id, q))))
             .clone()
+    }
+
+    fn civil_level(&mut self, r: &mut Renderer, id: VehicleId, step: usize) -> Rc<Level> {
+        self.civil
+            .entry((id, step))
+            .or_insert_with(|| Rc::new(Level::new(r, carview::civil_model(id, step))))
+            .clone()
+    }
+
+    /// Queues a parked car that only needs to be seen.
+    pub fn draw_still(&mut self, r: &mut Renderer, still: &Still, root: DMat4, distance: f64) {
+        let near = distance < 60.0;
+        let level = &still.levels[usize::from(!near)];
+        let shadow = f64::from(r.quality().shadow_far) * 1.1;
+        let material = still.materials[usize::from(distance >= shadow)];
+        let d = still.id.def();
+        r.draw(level.body, material, root);
+        for (k, (x, z)) in [
+            (-d.tf / 2.0, -d.a),
+            (d.tf / 2.0, -d.a),
+            (-d.tr / 2.0, d.b),
+            (d.tr / 2.0, d.b),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mesh = if k < 2 { level.wf } else { level.wr };
+            let turn = if x < 0.0 { std::f64::consts::PI } else { 0.0 };
+            let at = root
+                * DMat4::from_translation(DVec3::new(x, d.rw, z))
+                * DMat4::from_rotation_y(turn);
+            r.draw(mesh, material, at);
+        }
     }
 
     /// The paint material of a car or helmet.
@@ -308,6 +352,27 @@ impl Garage {
     }
 }
 
+/// The shared looks of a car standing at the kerb.
+pub struct Still {
+    id: VehicleId,
+    levels: [Rc<Level>; 2],
+    materials: [MaterialId; 2],
+}
+
+impl Still {
+    pub fn new(garage: &mut Garage, r: &mut Renderer, car: &Car, colors: [String; 3]) -> Still {
+        let mut look = CarLook::new(car.kind);
+        look.livery = Some(colors);
+        look.civil = true;
+        let view = CarView::new(garage, r, car, &look);
+        Still {
+            id: car.kind,
+            levels: [view.far.clone(), garage.civil_level(r, car.kind, 2)],
+            materials: view.materials,
+        }
+    }
+}
+
 /// Per-frame inputs that are not part of the car.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
@@ -352,6 +417,10 @@ pub struct CarView {
     kind: VehicleId,
     near: Rc<Level>,
     far: Rc<Level>,
+    /// The third level of a car in city traffic.
+    tiny: Option<Rc<Level>>,
+    /// The materials belong to the garage's fleet.
+    shared: bool,
     paint: CarPaint,
     /// Shadow casting and not.
     materials: [MaterialId; 2],
@@ -372,7 +441,14 @@ impl CarView {
     pub fn new(garage: &mut Garage, r: &mut Renderer, car: &Car, look: &CarLook) -> CarView {
         let id = car.kind;
         let near = garage.level(r, id, false);
-        let far = garage.level(r, id, true);
+        let (far, tiny) = if look.civil {
+            (
+                garage.civil_level(r, id, 1),
+                Some(garage.civil_level(r, id, 2)),
+            )
+        } else {
+            (garage.level(r, id, true), None)
+        };
         let colors = look.colors();
         let tyre = car.compound().col;
         let paint = CarPaint::new(
@@ -397,8 +473,16 @@ impl CarView {
             }));
         }
         if let Some(d) = design(id.key()) {
-            let size = if garage.quality > 0.9 { 2048 } else { 1024 };
-            let no = if look.no == 0 { 17 } else { look.no };
+            let size = if garage.quality > 0.9 && !look.civil {
+                2048
+            } else {
+                1024
+            };
+            let no = if look.no == 0 || look.civil {
+                17
+            } else {
+                look.no
+            };
             let key = format!("{}|{c:?}|{size}|{no}", id.key());
             let _ = d;
             let [colour, mask] = *garage.atlases.entry(key).or_insert_with(|| {
@@ -408,10 +492,17 @@ impl CarView {
             textures[2] = Some(colour);
             textures[3] = Some(mask);
         }
-        let mut material = garage.paint_material(&paint, textures);
-        let cast = r.add_material(material.clone());
-        material.cast_shadow = false;
-        let still = r.add_material(material);
+        let key = look.civil.then(|| format!("{}|{c:?}", id.key()));
+        let fleet = key.as_ref().and_then(|k| garage.fleet.get(k)).copied();
+        let materials = fleet.unwrap_or_else(|| {
+            let mut material = garage.paint_material(&paint, textures);
+            let cast = r.add_material(material.clone());
+            material.cast_shadow = false;
+            [cast, r.add_material(material)]
+        });
+        if let Some(k) = key {
+            garage.fleet.insert(k, materials);
+        }
         garage.shadows.entry(id).or_insert_with(|| {
             let (image, quad) = carview::contact_shadow(car);
             let texture = r.add_texture(upload::texture(image, false));
@@ -435,8 +526,10 @@ impl CarView {
             kind: id,
             near,
             far,
+            tiny,
+            shared: look.civil,
             paint,
-            materials: [cast, still],
+            materials,
             anim: Anim::default(),
             tyre,
             deformed: None,
@@ -459,7 +552,7 @@ impl CarView {
     }
 
     pub fn remove(self, r: &mut Renderer) {
-        for m in self.materials {
+        for m in self.materials.into_iter().filter(|_| !self.shared) {
             r.remove_material(m);
         }
         for m in self.deformed.iter().flat_map(|d| d.meshes).flatten() {
@@ -470,8 +563,23 @@ impl CarView {
         }
     }
 
+    /// Gives the car materials of its own before one is changed.
+    fn own(&mut self, r: &mut Renderer) {
+        if self.shared {
+            self.shared = false;
+            self.materials = self.materials.map(|m| {
+                let copy = r.material_mut(m).cloned().unwrap_or_default();
+                r.add_material(copy)
+            });
+        }
+    }
+
     /// Marks the car the reflection cube is centred on.
     pub fn set_reflect(&mut self, r: &mut Renderer, reflects: bool) {
+        if self.reflects == reflects {
+            return;
+        }
+        self.own(r);
         self.reflects = reflects;
         for id in self.materials {
             if let Some(m) = r.material_mut(id) {
@@ -532,6 +640,7 @@ impl CarView {
             self.paint = self.paint.clone().with_screen(self.near.model.eye);
         }
         let user = self.paint.uniforms();
+        self.own(r);
         for m in self.materials {
             if let Some(m) = r.material_mut(m) {
                 m.textures[0] = Some(texture);
@@ -596,6 +705,7 @@ impl CarView {
         let tyre = car.compound().col;
         if tyre != self.tyre {
             self.tyre = tyre;
+            self.own(r);
             self.paint.tyre = tyre.to_string();
             let color = Color::parse(tyre).linear();
             for m in self.materials {
@@ -606,6 +716,7 @@ impl CarView {
         }
         if f.inside != self.inside {
             self.inside = f.inside;
+            self.own(r);
             let cab = self.near.model.cab.filter(|_| f.inside);
             let value = cab.map_or([0.0; 4], |[a, b, w]| [a as f32, b as f32, w as f32, 1.0]);
             for m in self.materials {
@@ -622,8 +733,18 @@ impl CarView {
 
     fn queue(&self, garage: &mut Garage, r: &mut Renderer, car: &Car, f: Frame, distance: f64) {
         let Some(pose) = &self.pose else { return };
-        let low = !(f.mine || distance < garage.lod_distance);
-        let level = if low { &self.far } else { &self.near };
+        let step = if self.tiny.is_some() {
+            garage.lod_distance.min(26.0)
+        } else {
+            garage.lod_distance
+        };
+        let low = !(f.mine || distance < step);
+        let tiny = self.tiny.as_ref().filter(|_| !f.mine && distance > 70.0);
+        let level = match tiny {
+            Some(t) => t,
+            None if low => &self.far,
+            None => &self.near,
+        };
         let model = &self.near.model;
         let shadows = f64::from(r.quality().shadow_far) * 1.1;
         let material = self.materials[usize::from(distance >= shadows)];

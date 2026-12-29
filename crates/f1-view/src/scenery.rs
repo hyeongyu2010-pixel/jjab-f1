@@ -375,13 +375,18 @@ impl SceneryView {
             let mesh = self.add_mesh(r, &lod.mesh, material);
             self.grass.lod = Some((mesh, material));
         }
-        let (mut line, material) = dynamic::racing_line(track);
-        dynamic::set_line_profile(&mut line, &scenery::speed_profile(track));
-        let material = self.convert(r, &mut shaders, &material);
-        let materials = [0, 1].map(|_| r.add_material(material.clone()));
-        self.materials.extend(materials);
-        self.line = Some((self.add_mesh(r, &line, materials[0]), materials));
-        self.line_mesh = Some(line);
+        // Nobody races a line through the open city.
+        if !track.roam {
+            let (mut line, material) = dynamic::racing_line(track);
+            dynamic::set_line_profile(&mut line, &scenery::speed_profile(track));
+            let material = self.convert(r, &mut shaders, &material);
+            let materials = [0, 1].map(|_| r.add_material(material.clone()));
+            self.materials.extend(materials);
+            self.line = Some((self.add_mesh(r, &line, materials[0]), materials));
+            self.line_mesh = Some(line);
+        } else {
+            (self.line, self.line_mesh) = (None, None);
+        }
         for (marker, (mesh, material)) in
             [dynamic::beacon(), dynamic::aim()].into_iter().enumerate()
         {

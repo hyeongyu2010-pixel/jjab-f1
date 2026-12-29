@@ -69,6 +69,11 @@ impl App {
                         }
                     }
                 }
+                Command::At([u, v, a]) => {
+                    if let State::Race(race) = &mut self.state {
+                        race.world.place_at(u, v, a);
+                    }
+                }
                 Command::Log => self.log_state(now),
             }
         }

@@ -152,7 +152,7 @@ fn reach(c: &City, t: &Track, i: usize, sg: f64, max: f64) -> f64 {
 
 /// `Track::new` 뒤에 방호벽, 횡경사를 도시에 맞춘다.
 pub(crate) fn fit(t: &mut Track) {
-    let c = city();
+    let c = if t.id == ROAM { super::open() } else { city() };
     let n = t.n;
     // 땅 위에서는 땅의 기울기, 층 도로에서는 평평
     let bank: Vec<f64> = (0..n)
@@ -218,7 +218,7 @@ const STANDS: [(f64, f64, f64, f64, f64, f64, bool); 7] = [
 
 /// 도시 땅으로 만든 [`Terrain`].
 pub fn terrain(t: &Track) -> Terrain {
-    let c = city();
+    let c = if t.roam { super::open() } else { city() };
     let near = |u: f64, v: f64| {
         let w = warp(u, v);
         t.nearest_index(w[0], w[1])
