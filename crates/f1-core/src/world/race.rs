@@ -360,6 +360,10 @@ impl World {
             return;
         }
         self.unhook(self.cars[i].id);
+        if self.track.roam {
+            self.put_on_road(i);
+            return;
+        }
         let t = self.track.clone();
         let c = &mut self.cars[i];
         let k = c.loc.i;

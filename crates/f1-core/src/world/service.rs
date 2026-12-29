@@ -280,6 +280,13 @@ impl World {
             self.msg("견인차는 크게 부서져 멈춘 차에 부를 수 있어요");
             return false;
         };
+        if self.track.roam {
+            self.unhook(self.cars[i].id);
+            self.cars[i].repair();
+            self.put_on_road(i);
+            self.msg("정비팀이 차를 고쳐 두었습니다");
+            return true;
+        }
         let car = self.cars[i].id;
         let track = self.track.clone();
         let tow = Tow::new(self, &*track, i);

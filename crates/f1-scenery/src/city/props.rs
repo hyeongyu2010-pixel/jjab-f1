@@ -39,6 +39,18 @@ impl Set {
             });
     }
 
+    fn stretch(&mut self, p: DVec3, yaw: f64, scale: DVec3) {
+        self.add(p, yaw, 1.0, [0.0; 4]);
+        let key = |v: f64| (v / CELL).floor() as i32;
+        if let Some(i) = self
+            .cells
+            .get_mut(&(key(p.z), key(p.x)))
+            .and_then(|l| l.last_mut())
+        {
+            i.transform = prims::trs(p, prims::yaw(yaw), scale);
+        }
+    }
+
     fn flush(self, b: &mut Builder, label: &'static str, lods: &[Lod], shadow: (bool, bool)) {
         for list in self.cells.into_values() {
             b.group(label, lods.to_vec(), list, shadow);
@@ -309,6 +321,56 @@ pub(super) fn props(b: &mut Builder, s: &Site) {
     }
     stand_all(b, o);
     containers(b, s, &mut rng);
+    if s.race.is_none() {
+        signals(b);
+    }
+}
+
+/// 신호등의 기둥과 꺼진 등. 켜진 등은 `f1-view`가 그린다.
+fn signals(b: &mut Builder) {
+    let steel = "#5b6165";
+    let pole = merge([
+        part(
+            steel,
+            moved(cylinder_ex(0.09, 0.14, 6.1, 8, 1, true), 0.0, 3.05, 0.0),
+        ),
+        part("#4d5357", bx(0.44, 0.4, 0.44, 0.0, 0.2, 0.0)),
+    ]);
+    let arm = part(steel, bx(1.0, 0.12, 0.12, 0.5, 0.0, 0.0));
+    let mut head = vec![part("#17191b", bx(1.56, 0.46, 0.2, 0.0, 0.0, 0.0))];
+    for (k, c) in ["#3a0d0b", "#3a2a0b", "#0b2a1e", "#0b2a1e"]
+        .iter()
+        .enumerate()
+    {
+        let x = -0.54 + 0.36 * k as f64;
+        head.push(part(c, bx(0.27, 0.27, 0.03, x, 0.0, 0.105)));
+        head.push(part("#0d0e0f", bx(0.31, 0.03, 0.2, x, 0.17, 0.18)));
+    }
+    let head = merge(head);
+    let (mut poles, mut arms, mut heads) = (Set::default(), Set::default(), Set::default());
+    for h in &f1_core::city::roads::roads().heads {
+        let [fx, fz] = h.face;
+        let yaw = fx.atan2(fz);
+        let p = v3(h.p[0], h.p[1], h.p[2]);
+        let top = v3(h.pole[0], h.p[1] + 0.3, h.pole[2]);
+        poles.add(v3(h.pole[0], h.pole[1], h.pole[2]), yaw, 1.0, [0.0; 4]);
+        heads.add(p, yaw, 1.0, [0.0; 4]);
+        let d = p + v3(0.0, 0.3, 0.0) - top;
+        arms.stretch(top, (-d.z).atan2(d.x), v3(d.length(), 1.0, 1.0));
+    }
+    let material = b.shared.vc;
+    for (label, set, g) in [
+        ("signal pole", poles, pole),
+        ("signal arm", arms, arm),
+        ("signal head", heads, head),
+    ] {
+        let lod = Lod {
+            mesh: mesh_of(&g),
+            material,
+            distance: 420.0,
+        };
+        set.flush(b, label, &[lod], CAST);
+    }
 }
 
 fn tree_param(u: f64, v: f64, h: f64) -> [f32; 4] {

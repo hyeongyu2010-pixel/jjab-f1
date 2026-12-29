@@ -820,6 +820,10 @@ impl Car {
         let d = self.d;
         let mut o = Loc::default();
         self.hit *= 0.9;
+        if let Some(c) = track.open_city() {
+            c.push_car(self, rnd);
+            return;
+        }
         let pit = track.pit();
         let len = track.len();
         let wrap = |s: f64| if s > len / 2.0 { s - len } else { s };

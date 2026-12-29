@@ -257,6 +257,7 @@ impl Terrain {
         t: &Track,
         stands: Vec<Stand>,
         pit_b: PitBuilding,
+        margin: f64,
         h: impl Fn(f64, f64) -> f64,
     ) -> Self {
         let bounds = |a: &[f32]| {
@@ -265,7 +266,6 @@ impl Terrain {
             })
         };
         let ((x0, x1), (z0, z1)) = (bounds(&t.px), bounds(&t.pz));
-        let margin = 420.0;
         let c = 14.0;
         let (x0, z0) = (x0 - margin, z0 - margin);
         let w = ((x1 + margin - x0) / c).ceil() as usize + 1;
@@ -572,6 +572,9 @@ impl Terrain {
     /// 들고 있는 [`Loc`]이며 `o.i`가 힌트다.
     pub fn ground(&self, t: &Track, x: f64, z: f64, y: f64, o: &mut Loc) -> f64 {
         t.locate(x, z, o.i, o);
+        if let Some(c) = self.city.as_ref().filter(|_| t.roam) {
+            return c.fill(x, z, y, o).h;
+        }
         if o.d.abs() > 60.0 || o.far {
             o.far = o.d.abs() > 60.0;
             o.tick = o.tick.wrapping_add(1);

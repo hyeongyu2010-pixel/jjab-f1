@@ -3,6 +3,7 @@
 //! `track.js`의 `Track` 중 여기서 쓰는 부분만 trait로 둔다. 지금의 구현은 [`Track`]
 //! 하나다. 보행자가 더 묻는 지형 질의는 [`crate::ped::PedGround`]에 있다.
 
+use crate::city::City;
 use crate::track::Track;
 pub use crate::track::{Loc, Pit};
 
@@ -31,6 +32,10 @@ pub trait TrackQuery {
     /// `at(fi, d, o)`
     fn at(&self, fi: f64, d: f64) -> Loc;
     fn nearest_index(&self, x: f64, z: f64) -> usize;
+    /// 도시 자유 주행이면 그 도시. 방호벽 대신 도시의 벽에 부딪힌다.
+    fn open_city(&self) -> Option<&City> {
+        None
+    }
 
     /// `idx(i)`
     fn idx(&self, i: i64) -> usize {
@@ -80,17 +85,33 @@ impl TrackQuery for Track {
         self.pit
     }
     #[inline]
-    fn locate(&self, x: f64, z: f64, _y: f64, hint: usize, o: &mut Loc) {
+    fn locate(&self, x: f64, z: f64, y: f64, hint: usize, o: &mut Loc) {
         Track::locate(self, x, z, hint, o);
+        if self.roam {
+            (o.x, o.y, o.z) = (x, y, z);
+        }
     }
     #[inline]
     fn surface(&self, o: &mut Loc) {
-        Track::surface(self, o);
+        match self.open_city() {
+            Some(c) => {
+                c.fill(o.x, o.z, o.y, o);
+            }
+            None => Track::surface(self, o),
+        }
     }
     fn at(&self, fi: f64, d: f64) -> Loc {
-        Track::at(self, fi, d)
+        let mut o = Track::at(self, fi, d);
+        if let Some(c) = self.open_city() {
+            o.y = c.fill(o.x, o.z, o.y, &mut o).h;
+        }
+        o
     }
     fn nearest_index(&self, x: f64, z: f64) -> usize {
         Track::nearest_index(self, x, z)
+    }
+    #[inline]
+    fn open_city(&self) -> Option<&City> {
+        self.city.as_deref().filter(|_| self.roam)
     }
 }

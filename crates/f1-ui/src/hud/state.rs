@@ -114,6 +114,10 @@ pub struct HudState {
     pub lap: Option<LapPanel>,
     pub prompts: Vec<Prompt>,
     pub dots: Vec<Dot>,
+    /// Where the player is, for the city's map.
+    pub center: Option<[f64; 2]>,
+    /// The way to the target set on the city's map.
+    pub route: Vec<[f64; 2]>,
     pub drift: Option<DriftState>,
     /// Mouse steering indicator.
     pub steer: Option<f32>,
@@ -405,7 +409,7 @@ impl HudState {
     }
 
     fn board(&mut self, w: &World, me: usize, s: &Settings, height: f32, two: bool) {
-        if w.options.mode == GameMode::Time {
+        if w.options.mode == GameMode::Time || w.track.roam {
             return;
         }
         let room = (height - if two { 190. } else { 262. }) / if two { 21. } else { 25. };
@@ -658,7 +662,8 @@ impl HudState {
     fn dots(&mut self, w: &World, n: usize, car: Option<usize>, _s: &Settings) {
         let player = &w.players[n];
         for (i, c) in w.cars.iter().enumerate() {
-            if Some(i) == car {
+            // Passing traffic is not marked.
+            if Some(i) == car || c.kin && w.track.roam {
                 continue;
             }
             let e = &w.entries[i];
@@ -690,6 +695,17 @@ impl HudState {
             (_, Some(i)) => Some((w.cars[i].p[0], w.cars[i].p[2])),
             _ => None,
         };
+        self.center = mine.map(|(x, z)| [x, z]);
+        if let Some(g) = &w.guide {
+            self.route.clone_from(&g.route);
+            self.dots.push(Dot {
+                x: g.to[0],
+                z: g.to[1],
+                r: 11.,
+                fill: "#1f7bff".into(),
+                edge: "#ffffff",
+            });
+        }
         if let Some((x, z)) = mine {
             self.dots.push(Dot {
                 x,

@@ -6,8 +6,11 @@
 pub mod grid;
 pub mod lots;
 pub mod plan;
+pub mod roads;
+mod solid;
 pub mod street;
 pub mod strip;
+pub mod traffic;
 
 use std::sync::{Arc, OnceLock};
 
@@ -214,6 +217,13 @@ impl City {
                 c.walls.push(Wall {
                     a: k[i],
                     b: k[(i + 1) % 4],
+                    y0: b.y - 4.0,
+                    y1: b.y + b.h,
+                });
+                // 차 옆구리가 걸리는 모서리
+                c.posts.push(Post {
+                    p: k[i],
+                    r: 0.12,
                     y0: b.y - 4.0,
                     y1: b.y + b.h,
                 });

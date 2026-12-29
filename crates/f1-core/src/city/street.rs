@@ -29,7 +29,7 @@ const LOOK: Look = Look {
     dust: None,
 };
 
-static CIRCUIT: Circuit = Circuit {
+const CIRCUIT: Circuit = Circuit {
     id: ID,
     off_road: false,
     name: "해온 시가지",
@@ -62,8 +62,30 @@ static CIRCUIT: Circuit = Circuit {
     look: LOOK,
 };
 
+static RACE: Circuit = CIRCUIT;
+static CITY: Circuit = Circuit {
+    id: ROAM,
+    name: "해온시 자유 주행",
+    en: "Haeon City",
+    where_: "도심, 항구, 해안 고가도로",
+    names: &[],
+    ..CIRCUIT
+};
+
 pub fn circuit(id: &str) -> Option<&'static Circuit> {
-    (id == ID).then_some(&CIRCUIT)
+    match id {
+        ID => Some(&RACE),
+        ROAM => Some(&CITY),
+        _ => None,
+    }
+}
+
+/// 자유 주행의 데이터. 시가지 서킷의 길을 그대로 쓴다.
+pub fn roam_raw() -> RawTrack {
+    RawTrack {
+        id: ROAM.into(),
+        ..raw()
+    }
 }
 
 /// 도시 도로를 따라 높이를 이어 가며 읽은 중심선.
@@ -175,6 +197,12 @@ pub(crate) fn fit(t: &mut Track) {
     // 도시가 높이 겹침을 직접 그린다
     t.cross.clear();
     t.city = Some(c);
+    if t.id == ROAM {
+        // 방호벽 대신 도시의 벽을 쓴다
+        t.roam = true;
+        t.bl = vec![1e4; n];
+        t.br = vec![1e4; n];
+    }
 }
 
 /// 관중석: `[u, v]` 근처에서 시작해 `len` m, `side`는 +1 왼쪽.
@@ -215,7 +243,20 @@ pub fn terrain(t: &Track) -> Terrain {
         h: 9.5,
         side: t.pit.side,
     };
-    Terrain::street(t, stands, pit, |x, z| {
+    let (stands, pit, margin) = if t.roam {
+        (
+            Vec::new(),
+            PitBuilding {
+                s0: 1e9,
+                s1: 1e9,
+                ..pit
+            },
+            1300.0,
+        )
+    } else {
+        (stands, pit, 420.0)
+    };
+    Terrain::street(t, stands, pit, margin, |x, z| {
         let [_, v] = unwarp(x, z);
         super::land(x, z, v)[0]
     })
@@ -224,7 +265,8 @@ pub fn terrain(t: &Track) -> Terrain {
 
 /// 시뮬레이션에 필요한 것을 한 번에.
 pub fn build(id: &str) -> Option<(Arc<Track>, Arc<Terrain>)> {
-    let t = Arc::new(Track::new(&raw(), circuit(id)?));
+    let raw = if id == ROAM { roam_raw() } else { raw() };
+    let t = Arc::new(Track::new(&raw, circuit(id)?));
     let g = Arc::new(terrain(&t));
     Some((t, g))
 }

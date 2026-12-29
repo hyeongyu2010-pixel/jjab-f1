@@ -169,6 +169,11 @@ fn town(b: &mut Builder, city: &City, race: Option<(&Track, &Terrain)>) {
     sky::surroundings(b, &site);
 }
 
+/// 자유 주행의 도시.
+pub(crate) fn roam(b: &mut Builder, city: &Arc<City>) {
+    town(b, city, None);
+}
+
 /// 시가지 서킷의 장면에서 땅, 나무, 원경을 대신한다.
 pub(crate) fn race(b: &mut Builder, city: &Arc<City>) {
     let (t, g) = (b.t, b.g);

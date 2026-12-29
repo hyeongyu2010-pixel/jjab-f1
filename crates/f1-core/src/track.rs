@@ -222,6 +222,8 @@ pub struct Track {
     pub cross: Vec<Cross>,
     /// 도시 안의 서킷 ([`crate::city`]). 다른 서킷에는 없다.
     pub city: Option<std::sync::Arc<crate::city::City>>,
+    /// 도시 전체를 달리는 자유 주행. 중심선은 위치를 세는 데만 쓴다.
+    pub roam: bool,
 }
 
 type Cells = HashMap<(i64, i64), Vec<usize>>;
@@ -307,6 +309,7 @@ impl Track {
             tr: Vec::new(),
             cross: Vec::new(),
             city: None,
+            roam: false,
         };
         if let Some(off) = &raw.off {
             t.jumps = off.jumps.clone();

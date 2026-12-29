@@ -438,11 +438,12 @@ impl World {
             let e = &self.terrain;
             let (x, z) = (c.p[0] + c.v[0] * 1.5, c.p[2] + c.v[2] * 1.5);
             let ed = max(max(max(e.x0 - x, x - e.x1), e.z0 - z), z - e.z1) + 230.0;
-            let target = clamp(
-                max(ed / 170.0, (m + max(0.0, out) - 620.0) / 200.0),
-                0.0,
-                1.0,
-            );
+            let off = if t.roam {
+                0.0
+            } else {
+                (m + max(0.0, out) - 620.0) / 200.0
+            };
+            let target = clamp(max(ed / 170.0, off), 0.0, 1.0);
             c.f_i.k += (target - c.f_i.k) * 0.35;
             c.f_i.want = Some(atan2(dx, dz));
             if c.f_i.k > 0.5 && c.air == 1 && !(self.far_t > self.time) {

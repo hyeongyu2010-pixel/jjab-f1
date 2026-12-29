@@ -21,6 +21,7 @@ mod net;
 mod race;
 mod rng;
 mod service;
+mod traffic;
 mod types;
 mod tyres;
 mod warmup;
@@ -31,6 +32,7 @@ use std::sync::Arc;
 pub use events::{Event, EventKind, FlyStage, FsdNotice, RopeNotice};
 pub use rng::Rng;
 pub use service::Broken;
+pub use traffic::{Guide, Traffic};
 pub use types::*;
 pub(crate) use tyres::grip_limit;
 pub use tyres::{PitReason, PitStop, TyreHud, TyreRace, WheelHud};
@@ -174,6 +176,10 @@ pub struct World {
     obs_peds: Vec<PedObstacle>,
     /// 온라인 경기 상태 ([`crate::snapshot`]).
     pub net: Option<Box<crate::snapshot::NetState>>,
+    /// 도시 자유 주행의 시내 차량. 온라인에는 없다.
+    pub traffic: Option<Box<Traffic>>,
+    /// 도시 지도에 찍은 목적지.
+    pub guide: Option<Guide>,
 }
 
 /// 두 원소를 함께 빌린다.
@@ -193,16 +199,23 @@ impl World {
     pub fn new(
         track: Arc<Track>,
         terrain: Arc<Terrain>,
-        options: WorldOptions,
+        mut options: WorldOptions,
         ctx: PhysicsContext,
         rng: Rng,
     ) -> World {
+        if track.roam {
+            options.mode = GameMode::Free;
+            options.n_ai = 0;
+        }
         let mut w = World::empty(track, terrain, options, ctx, rng);
         // 경기의 난수를 쓰지 않고 씨앗만 얻는다
         let seed = (w.rng.clone().next_f64() * 4_294_967_295.0) as u32;
         w.set_weather(seed);
         w.populate();
         w.settle();
+        if w.track.roam {
+            w.start_traffic();
+        }
         w
     }
 
@@ -250,6 +263,8 @@ impl World {
             next_rope: 0,
             zone,
             obs_peds: Vec::new(),
+            traffic: None,
+            guide: None,
             net: None,
         }
     }
@@ -744,7 +759,9 @@ impl World {
             }
             if !c.kin
                 && !c.towed
-                && (c.p[0].is_nan() || c.p[1] < f64::from(track.py[c.loc.i]) - 30.0)
+                && (c.p[0].is_nan()
+                    || c.p[1] < f64::from(track.py[c.loc.i]) - 30.0
+                    || track.roam && (c.p[1] < -1.2 || c.p[0].abs().max(c.p[2].abs()) > 2550.0))
             {
                 self.reset_at(i);
             }
@@ -756,6 +773,9 @@ impl World {
                 && c.hook_r.is_none()
                 && c.speed < 0.05
                 && c.hit < 0.05;
+        }
+        if self.traffic.is_some() {
+            self.traffic_tick(h);
         }
         self.collisions();
         self.step_ped(h);
@@ -966,7 +986,12 @@ impl World {
             for j in i + 1..self.cars.len() {
                 let (a, b) = (&self.cars[i], &self.cars[j]);
                 // 피트 차로의 AI는 서로 비켜 지나간 것으로 친다
-                if a.towed || b.towed || a.pit_lane || b.pit_lane {
+                if a.towed
+                    || b.towed
+                    || a.pit_lane
+                    || b.pit_lane
+                    || a.kin && b.kin && self.traffic.is_some()
+                {
                     continue;
                 }
                 if let Some(t) = &self.tow {

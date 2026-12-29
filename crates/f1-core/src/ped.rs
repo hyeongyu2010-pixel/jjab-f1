@@ -495,6 +495,10 @@ impl Ped {
         let t = g.road();
         let y = self.p[1];
         t.locate(self.p[0], self.p[2], y, self.go.i, &mut self.go);
+        if let Some(c) = t.open_city() {
+            c.push_ped(&mut self.p, &mut self.v);
+            return;
+        }
         if self.go.d.abs() > 70.0 {
             return;
         }
@@ -530,6 +534,9 @@ impl Ped {
 
     /// 앞의 낮은 벽을 넘는다.
     fn vault<G: PedGround>(&mut self, g: &G, ev: &mut Vec<PedEvent>) -> bool {
+        if g.road().open_city().is_some() {
+            return false;
+        }
         let l = if self.go.d > 0.0 { 1.0 } else { -1.0 };
         let nx = self.go.az * l;
         let nz = -self.go.ax * l;

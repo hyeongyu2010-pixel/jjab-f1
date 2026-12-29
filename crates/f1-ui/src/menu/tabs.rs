@@ -1,6 +1,7 @@
 //! The car, circuit, driver and race tabs.
 use super::*;
 use crate::settings::{ASSISTS, WEATHER};
+use f1_core::city::street::ROAM;
 use f1_core::people::TEAMS;
 use f1_core::vehicles::{SliderUnit, CARS, PRESET_NAMES, SLIDERS, TYRES};
 use f1_render::Color;
@@ -330,7 +331,11 @@ impl Menu {
             ("도시", TrackGroup::City),
             ("오프로드", TrackGroup::OffRoad),
         ] {
-            let list: Vec<&TrackInfo> = tracks.iter().filter(|t| t.group() == group).collect();
+            let list: Vec<&TrackInfo> = tracks
+                .iter()
+                // Free roaming is not finished: --auto only for now.
+                .filter(|t| t.group() == group && t.id != ROAM)
+                .collect();
             if list.is_empty() {
                 continue;
             }
@@ -541,8 +546,14 @@ impl Menu {
         let s = &mut *ctx.settings;
         let mut dirty = false;
         c.h2(p, 18., "모드");
+        let roam = s.track == ROAM;
         let sel = position(&modes, &s.mode.as_str());
-        if let Some(i) = c.seg(
+        if roam {
+            c.note(
+                p,
+                "해온시를 마음대로 달립니다. 지나가는 차도 멈춰 세우고 탈 수 있고, 지도에서 목적지를 누르면 길을 알려 줍니다.",
+            );
+        } else if let Some(i) = c.seg(
             g,
             p,
             "mode",
@@ -553,14 +564,16 @@ impl Menu {
             s.mode = modes[i].into();
             dirty = true;
         }
-        c.note(
-            p,
-            match s.mode.as_str() {
-                "race" => "신호등 출발부터 결승까지 AI와 순위를 겨룹니다.",
-                "time" => "혼자 달리며 최고 기록에 도전합니다.",
-                _ => "피트에서 걸어서 시작합니다. 세워둔 모든 차와 달리는 차에 탈 수 있습니다.",
-            },
-        );
+        if !roam {
+            c.note(
+                p,
+                match s.mode.as_str() {
+                    "race" => "신호등 출발부터 결승까지 AI와 순위를 겨룹니다.",
+                    "time" => "혼자 달리며 최고 기록에 도전합니다.",
+                    _ => "피트에서 걸어서 시작합니다. 세워둔 모든 차와 달리는 차에 탈 수 있습니다.",
+                },
+            );
+        }
         c.h2(p, 18., "플레이어");
         if let Some(i) = c.seg(
             g,
@@ -610,8 +623,8 @@ impl Menu {
                 dirty = true;
             }
         }
-        let time = s.mode == "time";
-        let race = s.mode == "race";
+        let time = s.mode == "time" || roam;
+        let race = s.mode == "race" && !roam;
         if !time {
             let min = if s.mode == "free" { 0. } else { 1. };
             let shown = format!("{}대", s.n_ai);

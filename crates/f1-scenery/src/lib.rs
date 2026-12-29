@@ -78,6 +78,18 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
         }
         prof.join().expect("speed profile")
     });
+    if let Some(city) = track.city.as_ref().filter(|_| track.roam) {
+        city::roam(&mut b, city);
+        let grass = (detail.grass > 0.0).then(|| grass::lod(&mut b));
+        return Scene {
+            chunks: b.chunks,
+            groups: b.groups,
+            materials: b.materials,
+            textures: b.textures,
+            grass,
+            ..Scene::default()
+        };
+    }
     road::road(&mut b, &prof);
     if let Some(city) = &track.city {
         city::race(&mut b, city);

@@ -78,6 +78,11 @@ impl BigMap {
             .and_then(|id| w.index_of(id))
             .and_then(|i| w.entries[i].ap.as_ref().map(|a| (i, a)));
         let hint = match ap {
+            _ if w.track.roam => match &w.guide {
+                None => "가고 싶은 곳을 누르면 길을 알려 드립니다".into(),
+                Some(g) if g.left >= 1000. => format!("목적지까지 {:.1}km", g.left / 1000.),
+                Some(g) => format!("목적지까지 {:.0}m", g.left),
+            },
             None => String::new(),
             Some((i, a)) => match a.dest {
                 None => "가고 싶은 곳을 누르세요".into(),
@@ -102,20 +107,36 @@ impl BigMap {
         p.cv.save();
         p.cv.clip_rect(area.pos(), area.size(), 0.);
         let to = |v: Vec2| origin + v * k;
+        for (line, half, strip) in &m.streets {
+            let line: Vec<Vec2> = line.iter().map(|&v| to(v * m.k + m.off)).collect();
+            let c = if *strip { rgb(0xd8b266) } else { rgb(0xdfe4e7) };
+            p.line(&line, (half * 2. * m.k).max(5.) * k, c, false);
+        }
+        if let Some(g) = &w.guide {
+            let at = |q: &[f64; 2]| to(m.map(q[0], q[1]));
+            let line: Vec<Vec2> = g.route.iter().map(at).collect();
+            if line.len() > 1 {
+                p.line(&line, 6. * k, rgb(0x1f7bff), false);
+            }
+            pin(p, at(&g.to), k);
+        }
+        // The open city shows its streets instead of a circuit.
         let pts: Vec<Vec2> = m.pts.iter().map(|&v| to(v)).collect();
-        p.line(&pts, (m.road + 8.) * k, rgb(0x000000), true);
-        p.line(&pts, m.road * k, rgb(0xe9ecef), true);
-        let (s0, t) = m.start;
-        let normal = Vec2::new(t.y, -t.x) * (14. / m.k);
-        p.line(
-            &[
-                to((s0 - normal) * m.k + m.off),
-                to((s0 + normal) * m.k + m.off),
-            ],
-            6. * k,
-            RED,
-            false,
-        );
+        if !w.track.roam {
+            p.line(&pts, (m.road + 8.) * k, rgb(0x000000), true);
+            p.line(&pts, m.road * k, rgb(0xe9ecef), true);
+            let (s0, t) = m.start;
+            let normal = Vec2::new(t.y, -t.x) * (14. / m.k);
+            p.line(
+                &[
+                    to((s0 - normal) * m.k + m.off),
+                    to((s0 + normal) * m.k + m.off),
+                ],
+                6. * k,
+                RED,
+                false,
+            );
+        }
         if let Some((i, a)) = ap {
             if let Some(d) = a.dest.filter(|_| !a.arr) {
                 let n = w.track.n;
@@ -136,7 +157,7 @@ impl BigMap {
             p.circle(at.x, at.y, (r - 1.5) * k, c);
         };
         for (i, c) in w.cars.iter().enumerate() {
-            if Some(i) != car && (w.entries[i].driver.is_some() || c.speed > 1.) {
+            if Some(i) != car && !w.track.roam && (w.entries[i].driver.is_some() || c.speed > 1.) {
                 dot(p, to(m.map(c.p[0], c.p[2])), 7., rgb(0x6b747b));
             }
         }

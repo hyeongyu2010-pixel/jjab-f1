@@ -475,7 +475,7 @@ impl World {
                 atan2(-(pp[0] - d[0]), -(pp[2] - d[2])),
                 cp[1],
             );
-            n.ped.helmet = true;
+            n.ped.helmet = self.traffic.is_none();
             n.npc = Some(NpcState { t: 0.0 });
             n.ped
                 .knock([(d[0] - cp[0]) * 1.4, 1.6, (d[2] - cp[2]) * 1.4]);

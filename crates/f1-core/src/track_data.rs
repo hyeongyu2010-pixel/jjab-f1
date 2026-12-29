@@ -131,6 +131,7 @@ pub fn all_raw() -> Vec<RawTrack> {
 pub fn game_raw() -> Vec<RawTrack> {
     let mut raw = all_raw();
     raw.push(crate::city::street::raw());
+    raw.push(crate::city::street::roam_raw());
     raw
 }
 

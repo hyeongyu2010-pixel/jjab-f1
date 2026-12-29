@@ -4,6 +4,7 @@ use crate::cars::{CarLook, CarView, Frame, Garage};
 use crate::crew::Crew;
 use crate::people::{DriverLook, HumanView, People};
 use crate::ropes::{RopeAssets, RopeView};
+use crate::signals::Signals;
 use crate::weather::WeatherView;
 use f1_core::ped::Ped;
 use f1_core::physics::Car;
@@ -74,6 +75,7 @@ pub struct WorldView {
     staged: Option<(DriverLook, HumanView)>,
     stage_time: f64,
     weather: WeatherView,
+    signals: Signals,
 }
 
 impl WorldView {
@@ -91,6 +93,7 @@ impl WorldView {
             staged: None,
             stage_time: 0.0,
             weather: WeatherView::default(),
+            signals: Signals::default(),
         }
     }
 
@@ -256,7 +259,9 @@ impl WorldView {
         let cars = &self.cars;
         self.weather
             .draw(r, world, d, |id| cars.get(&id).map(CarView::root));
-        if world.options.mode != GameMode::Time {
+        let at: Vec<DVec3> = d.eyes.iter().map(|e| e.camera.position).collect();
+        self.signals.draw(r, world, &at);
+        if world.options.mode != GameMode::Time && !world.track.roam {
             let count = r.quality().npc;
             let eyes: Vec<DVec3> = d.eyes.iter().map(|e| e.camera.position).collect();
             self.crew.draw(

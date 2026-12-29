@@ -55,6 +55,10 @@ impl World {
     pub(crate) fn fsd_set(&mut self, i: usize, level: usize) -> bool {
         let t = self.track.clone();
         let has = self.entries[i].ap.is_some();
+        if t.roam {
+            self.msg("시내에서는 자율주행을 쓸 수 없어요");
+            return false;
+        }
         let c = &mut self.cars[i];
         if level == 1 && !has && c.dead && !c.towed && !c.kin && !c.far {
             c.repair();
@@ -387,6 +391,10 @@ impl World {
 
     /// 지도에 찍은 목적지로 간다. 트랙 밖을 찍으면 가장 가까운 곳까지 간다.
     pub fn fsd_go(&mut self, x: f64, z: f64) -> bool {
+        if self.track.roam {
+            self.guide_to(x, z);
+            return true;
+        }
         let Some(k) = self.fsd_car().and_then(|id| self.index_of(id)) else {
             return false;
         };

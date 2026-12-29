@@ -22,12 +22,28 @@ pub struct MapShape {
     pub(crate) start: (Vec2, Vec2),
     /// Road width in map pixels (big map).
     pub(crate) road: f32,
+    /// Streets of the open city, in world units with their half widths.
+    pub(crate) streets: Vec<(Vec<Vec2>, f32, bool)>,
 }
 
 impl MapShape {
     /// Fit the track into `fit` pixels centred on `center`.
     pub fn new(t: &Track, fit: Vec2, center: Vec2, every: usize) -> MapShape {
         let (mut lo, mut hi) = (Vec2::splat(1e9), Vec2::splat(-1e9));
+        let world = |p: &[f64; 2]| Vec2::new(p[0] as f32, p[1] as f32);
+        let mut streets = Vec::new();
+        if t.roam {
+            for s in &f1_core::city::roads::roads().streets {
+                let pts: Vec<Vec2> = s.pts.iter().map(world).collect();
+                for &p in &pts {
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+                streets.push((pts, s.half as f32, s.strip.is_some()));
+            }
+            // Elevated roads cross over the streets.
+            streets.sort_by_key(|s| s.2);
+        }
         for i in 0..t.n {
             let p = Vec2::new(t.px[i], t.pz[i]);
             lo = lo.min(p);
@@ -45,6 +61,7 @@ impl MapShape {
             off,
             start: (Vec2::new(t.px[0], t.pz[0]), Vec2::new(t.tx[0], t.tz[0])),
             road: (t.wl[0] * 2. * k).max(9.),
+            streets,
         }
     }
 
@@ -228,7 +245,10 @@ impl Hud {
             } else {
                 rect(a.x + 16., a.bottom() - 206., 190., 190.)
             };
-            minimap(p, m, &state.dots, r);
+            match state.center.filter(|_| !m.streets.is_empty()) {
+                Some(at) => radar(p, m, state, at, r),
+                None => minimap(p, m, &state.dots, r),
+            }
         }
         dash(p, state, a, narrow, split);
         if let Some(d) = &state.damage {
@@ -517,6 +537,52 @@ fn lap(
         let bx = x - (3 - i) as f32 * (bar + 4.) + 4.;
         p.fill(rect(bx, y, bar, 6.), 2., c);
     }
+}
+
+/// The streets around the player, north up.
+fn radar(p: &mut Painter, m: &MapShape, state: &HudState, at: [f64; 2], r: Rect) {
+    const SPAN: f32 = 640.;
+    let k = r.w / SPAN;
+    let center = Vec2::new(at[0] as f32, at[1] as f32);
+    let mid = r.pos() + r.size() / 2.;
+    let to = |v: Vec2| mid + (v - center) * k;
+    let world = |x: f64, z: f64| Vec2::new(x as f32, z as f32);
+    p.cv.save();
+    p.cv.clip_rect(r.pos(), r.size(), 12.);
+    p.fill(r, 12., rgba(23, 29, 33, 0.86));
+    let near = |v: &[Vec2]| {
+        let (lo, hi) = v
+            .iter()
+            .fold((Vec2::splat(1e9), Vec2::splat(-1e9)), |(a, b), &p| {
+                (a.min(p), b.max(p))
+            });
+        let reach = Vec2::splat(SPAN * 0.5 + 20.);
+        (lo - reach).cmple(center).all() && (hi + reach).cmpge(center).all()
+    };
+    for (pts, half, strip) in &m.streets {
+        if near(pts) {
+            let line: Vec<Vec2> = pts.iter().map(|&v| to(v)).collect();
+            let w = (half * 2. * k).max(2.2);
+            if *strip {
+                p.line(&line, w + 2., rgb(0x171d21), false);
+            }
+            let c = if *strip { rgb(0xc8a45c) } else { rgb(0x7d878e) };
+            p.line(&line, w, c, false);
+        }
+    }
+    if state.route.len() > 1 {
+        let line: Vec<Vec2> = state.route.iter().map(|q| to(world(q[0], q[1]))).collect();
+        p.line(&line, 4., rgb(0x3d95ff), false);
+    }
+    for d in &state.dots {
+        let c = to(world(d.x, d.z));
+        // Points outside stay on the edge.
+        let e = r.size() / 2. - Vec2::splat(8.);
+        let c = mid + (c - mid).clamp(-e, e);
+        p.circle(c.x, c.y, d.r * 0.62 + 1.2, css(d.edge));
+        p.circle(c.x, c.y, d.r * 0.62 - 0.6, css(&d.fill));
+    }
+    p.cv.restore();
 }
 
 fn minimap(p: &mut Painter, m: &MapShape, dots: &[Dot], r: Rect) {
