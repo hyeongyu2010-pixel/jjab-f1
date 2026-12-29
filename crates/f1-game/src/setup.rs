@@ -132,6 +132,12 @@ pub fn options(s: &Settings, cheat: bool) -> WorldOptions {
         traffic: Density::from_key(&s.traffic),
         crowd: Density::from_key(&s.crowd),
         police: s.police,
+        money: s.money,
+        garage: s
+            .garage
+            .iter()
+            .filter_map(|k| Some((VehicleId::from_key(k)?, s.paint.get(k).copied())))
+            .collect(),
     }
 }
 

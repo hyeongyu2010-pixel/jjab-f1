@@ -9,6 +9,7 @@ use f1_core::tow::TowPhase;
 use f1_core::tyre::TempState;
 use f1_core::vehicles::{Shape, VehicleId};
 use f1_core::world::WheelHud;
+use f1_core::world::{price, Deal, SPRAY};
 use f1_core::world::{GameMode, Phase, PitChoice, PlayerMode, World};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +117,8 @@ pub struct WantedState {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HudState {
+    /// Money and what is not safe yet, in the free-roam city.
+    pub money: Option<(u64, u64)>,
     pub wanted: Option<WantedState>,
     pub dash: Option<Dash>,
     pub tags: Vec<(String, Tag)>,
@@ -134,6 +137,18 @@ pub struct HudState {
     pub drift: Option<DriftState>,
     /// Mouse steering indicator.
     pub steer: Option<f32>,
+}
+
+/// Money as people say it: `12억 4000만원`.
+pub fn won(sum: u64) -> String {
+    let sum = (sum + 5000) / 10_000 * 10_000;
+    let (eok, man) = (sum / 100_000_000, sum % 100_000_000 / 10_000);
+    match (eok, man) {
+        (0, 0) => "0원".into(),
+        (0, m) => format!("{m}만원"),
+        (e, 0) => format!("{e}억원"),
+        (e, m) => format!("{e}억 {m}만원"),
+    }
 }
 
 /// Seconds each one-off hint has been shown.
@@ -529,6 +544,18 @@ impl HudState {
                 .flatten();
             let driven = |i: usize| w.entries[i].driver.is_some();
             match near {
+                _ if w.at_vault(n) => {
+                    let p = w.purse.as_ref();
+                    let t = match p.map(|p| (p.shut > 0., p.fill)) {
+                        Some((_, f)) if f >= 1. => "가방이 가득 찼어요. 달아나세요".into(),
+                        Some((_, f)) if f > 0. => {
+                            format!("누르고 있으면 가방 채우기 {}%", (f * 100.).round())
+                        }
+                        Some((true, _)) => "금고가 비었어요. 나중에 다시 오세요".into(),
+                        _ => "누르고 있으면 가방 채우기".into(),
+                    };
+                    add(Act::enter, t);
+                }
                 _ if w.lift.is_some_and(|l| l.who == n) => {}
                 _ if w.lift_near(n).is_some() => {
                     let down = w.lift_near(n) == Some(true);
@@ -561,6 +588,19 @@ impl HudState {
                 }
                 _ => {}
             }
+            if let Some(Deal::Buy(id)) = w.deal_near(n) {
+                let kind = w.car(id).map(|c| c.kind);
+                let cost = won(kind.and_then(price).unwrap_or(0));
+                let offered = w.purse.as_ref().and_then(|p| p.offer);
+                let t = if kind.is_some_and(|k| s.garage.iter().any(|g| g == k.key())) {
+                    "이미 가진 차".into()
+                } else if offered.is_some_and(|o| o.0 == id) {
+                    format!("한 번 더 누르면 {cost}에 구매")
+                } else {
+                    format!("구매 {cost}")
+                };
+                add(Act::again, t);
+            }
             // `wallAt`: a low wall within reach can be climbed.
             let ground = (&*w.track, &*w.terrain);
             let low = |(q, wall): (f64, Wall)| wall != Wall::Building && q.abs() < 1.1;
@@ -571,6 +611,12 @@ impl HudState {
             if c.speed < 3. && c.air == 0 && started && w.time > 4. {
                 add(Act::enter, "내리기".into());
             }
+            if w.deal_near(n) == Some(Deal::Paint) {
+                add(Act::again, format!("도색 {}", won(SPRAY)));
+            }
+        }
+        if player.mode == PlayerMode::Foot && w.deal_near(n) == Some(Deal::Call) {
+            add(Act::again, "내 차고에서 차 부르기".into());
         }
         if let Some(left) = w.warmup_left(n) {
             let text = if left > 0. {
@@ -744,6 +790,7 @@ impl HudState {
                 edge,
             });
         }
+        self.money = w.purse.as_ref().map(|q| (q.money, q.loot));
         self.wanted = w
             .police
             .as_ref()

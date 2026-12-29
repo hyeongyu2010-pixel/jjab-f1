@@ -18,7 +18,13 @@ pub struct Staff {
     leg: usize,
 }
 
-const PLACES: [(VenueKind, f64, f64, f64, f64, f64, bool); 21] = [
+const PLACES: [(VenueKind, f64, f64, f64, f64, f64, bool); 27] = [
+    (VenueKind::Bank, -8.0, -4.6, 0.0, 0.0, 1.0, false),
+    (VenueKind::Bank, 7.0, -4.6, 0.0, 0.0, 1.0, false),
+    (VenueKind::Bank, 11.5, -4.6, 0.0, 0.0, 1.0, false),
+    (VenueKind::Bank, -7.6, -1.2, 0.0, 0.0, -1.0, false),
+    (VenueKind::Bank, 7.4, -1.3, 0.0, 0.0, -1.0, true),
+    (VenueKind::Bank, 9.6, 3.0, 0.0, -1.0, 0.4, true),
     (VenueKind::Showroom, -1.2, -15.3, 0.0, 0.0, 1.0, false),
     (VenueKind::Showroom, 1.3, -12.9, 0.0, 0.3, -1.0, true),
     (VenueKind::Showroom, 3.9, 3.0, 0.0, -1.0, 0.5, false),

@@ -249,6 +249,7 @@ pub fn read(d: &Devices, b: &Bindings, s: &Settings, n: usize, c: DriveCtx) -> F
         i.run = held(Act::run);
         i.walk = held(Act::walk);
         i.crouch = held(Act::crouch);
+        i.hold = held(Act::enter);
         i.jump = f.pressed.contains(&Act::jump);
     }
     f

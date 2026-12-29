@@ -431,6 +431,10 @@ impl Rig {
         };
         self.fov += (fov - self.fov) * if self.cut { 1. } else { (dt * 5.).min(1.) };
         camera.fov = self.fov as f32;
+        // from the tower the sea reaches the horizon
+        if track.roam && camera.position.y > 60. {
+            camera.far = 130_000.;
+        }
         // no motion blur from the speed of the lift
         let ride = world.lift.is_some_and(|l| l.who == input.player);
         let cut = std::mem::take(&mut self.cut) || ride;

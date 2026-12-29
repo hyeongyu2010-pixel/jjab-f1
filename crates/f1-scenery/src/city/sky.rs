@@ -2,7 +2,8 @@
 
 use std::f64::consts::{PI, TAU};
 
-use f1_core::city::{land, unwarp, SEA};
+use f1_core::city::plan::{PROMENADE, SHORE};
+use f1_core::city::{land, unwarp, warp, SEA};
 use f1_core::jsmath::{cos, exp, sin, smooth};
 use f1_core::terrain::{fbm, noise};
 use f1_gen::geom::{self, v3};
@@ -61,6 +62,11 @@ pub(super) fn surroundings(b: &mut Builder, _: &Site) {
                 let grass = [0.10, 0.135, 0.055].map(|v| v * shade);
                 let col: [f64; 3] =
                     std::array::from_fn(|k| grass[k] + ([0.03, 0.055, 0.022][k] - grass[k]) * wood);
+                let v = unwarp(p[0], p[2])[1];
+                let sand = smooth(PROMENADE - 8.0, PROMENADE + 14.0, v) * smooth(9.0, 5.0, p[1]);
+                let isle = if v > SHORE + 200.0 { 0.0 } else { sand };
+                let col: [f64; 3] =
+                    std::array::from_fn(|k| col[k] + ([0.5, 0.43, 0.31][k] - col[k]) * isle);
                 let c = f3(col);
                 m.vertices.push(Vertex {
                     position: f3(p),
@@ -91,9 +97,34 @@ pub(super) fn surroundings(b: &mut Builder, _: &Site) {
             let a = (s * n + i) as f64 / SPOKES as f64 * TAU;
             let r = RINGS[j];
             let (x, z) = (cos(a) * r, -300.0 + sin(a) * r);
-            [x, height(x, z, r) - if j == 0 { 14.0 } else { 0.0 }, z]
+            // 바다 쪽 점은 해안선으로 끌어온다. 물가는 아래의 띠가 그린다
+            let [u, v] = unwarp(x, z);
+            let [x, z] = if v > PROMENADE {
+                warp(u, PROMENADE)
+            } else {
+                [x, z]
+            };
+            let low = if j == 0 || v > PROMENADE { 14.0 } else { 0.0 };
+            [
+                x,
+                height(x, z, r) - if v > PROMENADE { 0.6 } else { low },
+                z,
+            ]
         };
         grid(b, &f, n, RINGS.len() - 1);
+    }
+    // 도시 밖의 해안
+    for side in [-1.0, 1.0] {
+        for part in 0..6 {
+            let f = |i: usize, j: usize| {
+                let u = side * (2150.0 + 1250.0 * (f64::from(part) + i as f64 / 40.0));
+                let v = PROMENADE - 240.0 + (SHORE + 320.0 - PROMENADE) * j as f64 / 28.0;
+                let [x, z] = warp(u, v);
+                let r = (x * x + (z + 300.0) * (z + 300.0)).sqrt();
+                [x, height(x, z, r) + 0.25, z]
+            };
+            grid(b, &f, 40, 28);
+        }
     }
     for [cx, cz, h, w] in ISLES {
         let f = |i: usize, j: usize| {
@@ -116,8 +147,14 @@ pub(super) fn surroundings(b: &mut Builder, _: &Site) {
         textures: [None, None, Some(ripple), None],
         ..Default::default()
     });
-    let mut plane = geom::plane(22000.0, 11000.0);
-    plane.rotate_x(-PI / 2.0);
-    let at = DMat4::from_translation(v3(0.0, SEA, 5400.0));
-    b.add_at("water", &plane, water, at, NONE);
+    // 높은 전망대에서도 수평선까지 이어지게 멀리 한 장을 더 깐다
+    for (w, d, y, from) in [
+        (22000.0, 11000.0, 0.0, -100.0),
+        (240_000.0, 200_000.0, -14.0, -80_000.0),
+    ] {
+        let mut plane = geom::plane(w, d);
+        plane.rotate_x(-PI / 2.0);
+        let at = DMat4::from_translation(v3(0.0, SEA + y, d * 0.5 + from));
+        b.add_at("water", &plane, water, at, NONE);
+    }
 }

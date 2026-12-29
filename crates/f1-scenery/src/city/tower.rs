@@ -192,6 +192,71 @@ pub(super) fn tower(b: &mut Builder, s: &Site) {
             );
         }
     }
+    // 진열한 물건과 간판
+    let shops = [
+        (
+            [14.0, 8.0],
+            "해온커피",
+            "#c8553d",
+            ["#5a3a28", "#e9dcc4", "#b98a56"],
+        ),
+        (
+            [15.0, -4.0],
+            "초록꽃집",
+            "#3d6b5c",
+            ["#d65a7a", "#e8c547", "#7fae5a"],
+        ),
+        (
+            [-15.0, -4.0],
+            "타워 기념품",
+            "#46658a",
+            ["#e4e8ea", "#d8493a", "#2f7fe0"],
+        ),
+    ];
+    let mut names = Mesh::default();
+    for (n, ([x, z], _, _, goods)) in shops.iter().enumerate() {
+        for i in 0..24usize {
+            let a = f64::from(i as u32 % 6) * 0.7 - 1.75;
+            let e = 2.1;
+            let (dx, dz) = [(a, e), (e, -a), (-a, -e), (-e, a)][i / 6];
+            let tall = 0.16 + f64::from((i * 7 % 5) as u32) * 0.05;
+            let c = hex(goods[(i * 5 + n) % 3]);
+            room.cube([x + dx, z + dz], [0.17, 0.17], [1.0, 1.0 + tall], c);
+        }
+        room.cube([*x, *z], [0.7, 0.7], [0.0, 1.9], hex("#d9d4c8"));
+        let v0 = 1.0 - (n as f64 + 1.0) / 3.0;
+        for (a, c) in [
+            ([-1.0, 1.0], [1.0, 1.0]),
+            ([1.0, -1.0], [-1.0, -1.0]),
+            ([1.0, 1.0], [1.0, -1.0]),
+            ([-1.0, -1.0], [-1.0, 1.0]),
+        ] {
+            let at = |k: [f64; 2]| {
+                let out = 2.63;
+                v.world(x + k[0] * out, z + k[1] * out)
+            };
+            board(
+                &mut names,
+                &Board {
+                    a: at(a),
+                    b: at(c),
+                    y0: v.floor + 2.62,
+                    y1: v.floor + 3.28,
+                    uv: [0.0, v0, 1.0, v0 + 1.0 / 3.0],
+                },
+                0.02,
+            );
+        }
+    }
+    let stalls = b.tex(stalls(&shops.map(|s| (s.1, s.2))));
+    let stalls = b.mat(Material {
+        textures: [Some(stalls), None, None, None],
+        emissive: [0.3; 3],
+        emissive_map: Some(stalls),
+        roughness: 0.6,
+        ..Default::default()
+    });
+    b.add_mesh("tower", names, stalls, glam::DMat4::IDENTITY, (false, true));
     for x in -3..=3 {
         out.cube(
             [f64::from(x) * 1.5, half(4.0) + 2.2],
@@ -404,4 +469,19 @@ fn name(text: &str) -> Texture {
     g.font(900, 150.0, false);
     g.fill_text(text, 512.0, 132.0, Some(960.0));
     finish("towersign", g, false, 8)
+}
+
+fn stalls(names: &[(&str, &str); 3]) -> Texture {
+    let mut g = Canvas::new(1024, 384);
+    for (i, (name, back)) in names.iter().enumerate() {
+        let y = i as f64 * 128.0;
+        g.fill_style(back);
+        g.fill_rect(0.0, y, 1024.0, 128.0);
+        g.fill_style("#ffffff");
+        g.text_align(TextAlign::Center);
+        g.text_baseline(TextBaseline::Middle);
+        g.font(800, 84.0, false);
+        g.fill_text(name, 512.0, y + 66.0, Some(960.0));
+    }
+    finish("towershops", g, false, 8)
 }

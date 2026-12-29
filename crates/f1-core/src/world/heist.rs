@@ -31,6 +31,18 @@ pub struct Heist {
     since: f64,
 }
 
+impl Heist {
+    /// 플레이어가 산 차는 다시 채우지 않는다.
+    pub(super) fn sold(&mut self, id: usize) {
+        for (c, g) in self.cars.iter_mut().zip(&mut self.gone) {
+            if *c == id {
+                *g = true;
+                *c = usize::MAX;
+            }
+        }
+    }
+}
+
 impl World {
     pub(crate) fn start_heist(&mut self) {
         let Some(city) = self.track.city.clone() else {
@@ -122,7 +134,12 @@ impl World {
             if t.alarm > 0.0 && (t.alarm * 2.0).ceil() < was {
                 self.emit(EventKind::Alarm { p: at });
             }
-            let used = t.gone.contains(&true) || t.broken.iter().any(Option::is_some);
+            let stolen = t
+                .gone
+                .iter()
+                .zip(&t.cars)
+                .any(|(&g, &c)| g && c != usize::MAX);
+            let used = stolen || t.broken.iter().any(Option::is_some);
             if used {
                 t.since += h;
             }

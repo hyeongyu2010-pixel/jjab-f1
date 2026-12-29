@@ -294,6 +294,17 @@ impl Hud {
         if let Some(q) = &state.wanted {
             wanted(p, q, a, split);
         }
+        if let Some((sum, loot)) = state.money {
+            let s = style(if split { 15. } else { 20. }, 800, WHITE).shadowed();
+            let y = a.y + if split { 14. } else { 18. };
+            let x = a.right() - 18.;
+            p.text(s, x, y, Align::Right, &state::won(sum));
+            if loot > 0 {
+                let t = format!("훔친 돈 {} (따돌리면 내 돈)", state::won(loot));
+                let small = style(if split { 12. } else { 15. }, 700, rgb(0xffd23c)).shadowed();
+                p.text(small, x, y + s.height() + 8., Align::Right, &t);
+            }
+        }
         dash(p, state, a, narrow, split);
         if let Some(d) = &state.damage {
             if split {

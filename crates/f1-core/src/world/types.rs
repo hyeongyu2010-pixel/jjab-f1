@@ -138,6 +138,9 @@ pub struct WorldOptions {
     pub crowd: Density,
     /// 자유 주행 도시의 경찰.
     pub police: bool,
+    /// 가진 돈 (원)과 차고의 차.
+    pub money: u64,
+    pub garage: Vec<(VehicleId, Option<crate::paint::Paint>)>,
 }
 
 /// 많고 적음.
@@ -198,6 +201,8 @@ impl Default for WorldOptions {
             traffic: Density::Many,
             crowd: Density::Many,
             police: true,
+            money: 0,
+            garage: Vec::new(),
         }
     }
 }
@@ -226,6 +231,8 @@ pub struct DriveInput {
     /// 처리하면 월드가 `false`로 바꾼다.
     pub jump: bool,
     pub crouch: bool,
+    /// 타기 키를 누르고 있다.
+    pub hold: bool,
 }
 
 impl Default for DriveInput {
@@ -247,6 +254,7 @@ impl Default for DriveInput {
             walk: false,
             jump: false,
             crouch: false,
+            hold: false,
         }
     }
 }

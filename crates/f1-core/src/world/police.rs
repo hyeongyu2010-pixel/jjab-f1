@@ -19,6 +19,10 @@ const DISPATCH: f64 = 16.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Crime {
+    /// 은행의 돈을 담기 시작했다.
+    Bank,
+    /// 가방을 가득 채웠다.
+    FullBag,
     /// 매장 털이.
     Showroom,
     /// 경찰이 보는 앞에서 남의 차를 뺏었다.
@@ -203,7 +207,8 @@ impl World {
         }
         let before = p.level;
         match crime {
-            Crime::Showroom => p.level = p.level.max(2),
+            Crime::Showroom | Crime::Bank => p.level = p.level.max(2),
+            Crime::FullBag => p.level = 3,
             Crime::TakeCar => p.level = p.level.max(1),
             Crime::Officer if p.level == 0 => p.level = 1,
             Crime::Officer => p.heat += 0.3,
@@ -747,11 +752,26 @@ impl World {
     }
 
     /// 검거된 사람을 경찰서 앞에 제 차와 함께 내보낸다.
+    /// 새로 칠한 차는 알아보지 못한다.
+    pub(crate) fn forgive(&mut self) {
+        let Some(p) = self.police.as_mut().filter(|p| p.level > 0) else {
+            return;
+        };
+        p.level = 0;
+        p.heat = 0.0;
+        p.hidden = 0.0;
+        self.emit(EventKind::Evaded);
+    }
+
     fn release(&mut self, t: &mut Police) {
         t.level = 0;
         t.heat = 0.0;
         t.hidden = 0.0;
         t.wall = 12.0;
+        if let Some(p) = &mut self.purse {
+            p.loot = 0;
+            p.filling = None;
+        }
         for k in 0..UNITS {
             if let Some(i) = self.index_of(t.units[k].id).filter(|_| t.units[k].on) {
                 t.units[k].on = false;

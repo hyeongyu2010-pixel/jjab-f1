@@ -23,6 +23,7 @@ mod lift;
 mod net;
 mod parked;
 mod police;
+mod purse;
 mod race;
 mod repair;
 mod rng;
@@ -41,6 +42,7 @@ pub use heist::{Break, Heist};
 pub use lift::Lift;
 pub use parked::Parked;
 pub use police::{Crime, Police};
+pub use purse::{price, Deal, Purse, Refusal, BAG, RICH, SPRAY};
 pub use rng::Rng;
 pub use service::Broken;
 pub use staff::Staff;
@@ -200,6 +202,8 @@ pub struct World {
     pub lift: Option<Lift>,
     /// 건물 안의 사람들.
     pub staff: Vec<Staff>,
+    /// 돈과 차고.
+    pub purse: Option<Box<Purse>>,
     pub police: Option<Box<Police>>,
     /// 도시 지도에 찍은 목적지.
     pub guide: Option<Guide>,
@@ -247,6 +251,7 @@ impl World {
             w.start_police();
             w.start_crowd();
             w.start_staff();
+            w.start_purse();
         }
         w
     }
@@ -301,6 +306,7 @@ impl World {
             heist: None,
             lift: None,
             staff: Vec::new(),
+            purse: None,
             police: None,
             guide: None,
             net: None,
@@ -831,6 +837,7 @@ impl World {
             self.traffic_tick(h);
             self.heist_tick(h);
             self.staff_tick(h);
+            self.purse_tick(h);
             self.police_tick(h);
             if self.tk % 25 == 0 {
                 self.parked_tick();

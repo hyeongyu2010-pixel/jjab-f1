@@ -75,6 +75,8 @@ struct Race {
     /// `hit > 6` last frame.
     hitting: bool,
     damage: f64,
+    /// Who is in the paint shop.
+    spray: usize,
 }
 
 enum State {
@@ -377,6 +379,7 @@ impl App {
             world,
             rigs,
             hitting: false,
+            spray: 0,
             damage: 0.,
         }));
     }
@@ -491,6 +494,39 @@ impl App {
                 }
             }
             MenuAction::SoundChanged => self.sound.settings(&self.ui.settings),
+            MenuAction::PaintTry(paint) => {
+                if let State::Race(race) = &mut self.state {
+                    let w = &mut race.world;
+                    if let Some(i) = w.players[race.spray].car.and_then(|id| w.index_of(id)) {
+                        w.repaint(i, *paint);
+                    }
+                }
+            }
+            MenuAction::PaintBuy(before, paint) => {
+                let State::Race(race) = &mut self.state else {
+                    return;
+                };
+                let w = &mut race.world;
+                if let Some(i) = w.players[race.spray].car.and_then(|id| w.index_of(id)) {
+                    w.repaint(i, *before);
+                }
+                if let Some(kind) = w.spray(race.spray, *paint) {
+                    let s = &mut self.ui.settings;
+                    let kept = if race.spray == 1 {
+                        &mut s.two.paint
+                    } else {
+                        &mut s.paint
+                    };
+                    match paint {
+                        Some(p) => {
+                            kept.insert(kind.key().into(), *p);
+                        }
+                        None => {
+                            kept.remove(kind.key());
+                        }
+                    }
+                }
+            }
             MenuAction::Resume
             | MenuAction::TabChanged(_)
             | MenuAction::ToggleGod
@@ -533,6 +569,21 @@ impl App {
                             w.respawn();
                         } else {
                             return true;
+                        }
+                    }
+                    Act::again if w.purse.is_some() => {
+                        if w.deal(n) {
+                            race.spray = n;
+                            let look = car.and_then(|id| w.index_of(id));
+                            if let Some(i) = look {
+                                let (kind, paint) = (w.cars[i].kind, w.entries[i].paint);
+                                let livery = w.entries[i].livery.clone();
+                                let factory = livery.map(|l| {
+                                    f1_core::paint::Paint::new([0, 1, 2].map(|k| l[k].as_str()))
+                                });
+                                let factory = factory.unwrap_or_else(|| self.factory_paint(kind));
+                                self.ui.menu.open_spray(kind, factory, paint);
+                            }
                         }
                     }
                     Act::enter if w.players[n].tr.is_none() => {

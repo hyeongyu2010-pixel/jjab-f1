@@ -13,6 +13,7 @@ use crate::settings::Settings;
 use f1_core::ai::{self, SpecSheet};
 use f1_core::circuits::circuit;
 use f1_core::city::street::ROAM;
+use f1_core::paint::Paint;
 use f1_core::track::Track;
 use f1_core::track_data::{undelta, RawTrack};
 use f1_core::vehicles::{self, Grip, Spec, TyreId, VehicleDef, VehicleId};
@@ -148,6 +149,10 @@ pub enum MenuAction {
     SoundChanged,
     ToggleGod,
     ToggleGuide,
+    /// Show this paint on the car in the paint shop.
+    PaintTry(Option<Paint>),
+    /// Pay for the second paint; the first one stays if that fails.
+    PaintBuy(Option<Paint>, Option<Paint>),
 }
 
 pub struct MenuCtx<'a> {

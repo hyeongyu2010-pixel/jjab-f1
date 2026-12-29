@@ -53,7 +53,7 @@ impl App {
     }
 
     /// What that vehicle looks like without a paint of its own.
-    fn factory_paint(&self, id: VehicleId) -> Paint {
+    pub(super) fn factory_paint(&self, id: VehicleId) -> Paint {
         let s = &self.ui.settings;
         let second = self.ui.menu.painting_2p();
         let mine = (!second).then(|| [0, 1, 2].map(|i| s.col[i].as_str()));

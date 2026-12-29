@@ -88,10 +88,28 @@ impl Results {
 pub(crate) enum Dialog {
     Graphics,
     Keys,
-    Pause { online: bool, host: bool },
+    Pause {
+        online: bool,
+        host: bool,
+    },
     Results(Results),
     Cheat,
-    Records { track: Option<String>, car: usize },
+    Records {
+        track: Option<String>,
+        car: usize,
+    },
+    /// The city's paint shop: the car's paint as it came in and now.
+    Spray(Spray),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Spray {
+    car: VehicleId,
+    factory: Paint,
+    before: Option<Paint>,
+    paint: Option<Paint>,
+    /// Not on the car yet.
+    fresh: bool,
 }
 
 /// Waiting for a key or pad control to bind.
@@ -137,6 +155,60 @@ impl Menu {
         self.open(Dialog::Results(r));
     }
 
+    /// The paint shop for the car the player sits in.
+    pub fn open_spray(&mut self, car: VehicleId, factory: Paint, paint: Option<Paint>) {
+        self.dialogs.clear();
+        self.open(Dialog::Spray(Spray {
+            car,
+            factory,
+            before: paint,
+            paint,
+            fresh: false,
+        }));
+    }
+
+    fn spray(
+        &mut self,
+        g: &mut Gui,
+        p: &mut Painter,
+        ctx: &mut MenuCtx,
+        c: &mut Col,
+        mut q: Spray,
+    ) -> Id {
+        self.heading(g, p, ctx, c, "도색 가게", true);
+        if self.dialogs.is_empty() {
+            return id("dlgClose");
+        }
+        let cost = crate::hud::won(f1_core::world::SPRAY);
+        c.note(
+            p,
+            &format!(
+                "{} 도색. 한 번에 {cost}입니다.",
+                car_name(ctx.settings, q.car)
+            ),
+        );
+        if let Some(change) = self.paint_editor(g, p, c, q.factory, q.paint) {
+            q.paint = change;
+            q.fresh = true;
+        }
+        // The car is redrawn once the slider is let go.
+        if q.fresh && !g.ptr.down {
+            q.fresh = false;
+            ctx.actions.push(MenuAction::PaintTry(q.paint));
+        }
+        if let Some(Dialog::Spray(kept)) = self.dialogs.last_mut() {
+            *kept = q;
+        }
+        if Self::menu_button(g, p, c, "sprayGo", &format!("{cost}에 칠하기"), Kind::Red) {
+            self.close_all();
+            ctx.actions.push(MenuAction::PaintBuy(q.before, q.paint));
+        }
+        if Self::menu_button(g, p, c, "sprayNo", "그만두기", Kind::Soft) {
+            self.close(g, ctx);
+        }
+        id("sprayGo")
+    }
+
     pub fn open_cheat(&mut self) {
         self.open(Dialog::Cheat);
     }
@@ -156,6 +228,9 @@ impl Menu {
         self.rebind = None;
         self.card_h = 0.;
         g.close_layer();
+        if let Some(Dialog::Spray(q)) = &d {
+            ctx.actions.push(MenuAction::PaintTry(q.before));
+        }
         if matches!(d, Some(Dialog::Pause { .. })) && self.dialogs.is_empty() {
             ctx.actions.push(MenuAction::Resume);
         }
@@ -233,13 +308,26 @@ impl Menu {
         };
         let size = g.size;
         g.layer = 1;
-        p.fill(rect(0., 0., size.x, size.y), 0., rgba(15, 17, 19, 0.6));
+        let shade = if matches!(d, Dialog::Spray(_)) {
+            0.
+        } else {
+            0.6
+        };
+        p.fill(rect(0., 0., size.x, size.y), 0., rgba(15, 17, 19, shade));
         let wide = matches!(d, Dialog::Graphics | Dialog::Records { .. });
         let w = (size.x - 32.).min(if wide { 860. } else { 680. });
         let max = size.y - 32.;
         let fresh = self.card_h == 0.;
         let h = if fresh { max } else { self.card_h.min(max) };
-        let card = rect((size.x - w) / 2., (size.y - h) / 2., w, h);
+        // The paint shop leaves the car in sight.
+        let aside = matches!(d, Dialog::Spray(_));
+        let (w, x) = if aside {
+            let w = w.min(size.x * 0.4).max(360.).min(size.x - 32.);
+            (w, size.x - w - 16.)
+        } else {
+            (w, (size.x - w) / 2.)
+        };
+        let card = rect(x, (size.y - h) / 2., w, h);
         p.fill(card, 12., WHITE);
         let scroll = id("card");
         if fresh {
@@ -253,6 +341,7 @@ impl Menu {
             Dialog::Pause { online, host } => self.pause(g, p, ctx, &mut c, online, host),
             Dialog::Results(r) => self.results(g, p, ctx, &mut c, &r),
             Dialog::Cheat => self.cheat(g, p, ctx, &mut c),
+            Dialog::Spray(q) => self.spray(g, p, ctx, &mut c, q),
             Dialog::Records { track, car } => self.records(g, p, ctx, &mut c, track, car),
         };
         let bottom = c.y + 22.;

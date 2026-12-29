@@ -81,13 +81,6 @@ impl Menu {
         let kept = if second { &s.two.paint } else { &s.paint };
         let stored = kept.get(key).copied();
         let factory = self.painting.factory;
-        let mut paint = stored.unwrap_or(Paint {
-            rim: None,
-            caliper: None,
-            ..factory
-        });
-        let before = paint;
-
         c.note(
             p,
             &format!(
@@ -95,6 +88,46 @@ impl Menu {
                 car_name(s, car)
             ),
         );
+        let Some(change) = self.paint_editor(g, p, c, factory, stored) else {
+            return;
+        };
+        let kept = if second {
+            &mut ctx.settings.two.paint
+        } else {
+            &mut ctx.settings.paint
+        };
+        match change {
+            Some(paint) => {
+                kept.insert(key.into(), paint);
+            }
+            None => {
+                kept.remove(key);
+            }
+        }
+        ctx.dirty = true;
+        // Not pushed back while a slider is dragged, so the car keeps changing.
+        if self.car_soon <= 0. {
+            self.car_soon = 0.1;
+        }
+    }
+
+    /// The colour, finish and pattern controls. `Some(None)` asks for the
+    /// factory look, `Some(Some(_))` is a new paint.
+    pub(crate) fn paint_editor(
+        &mut self,
+        g: &mut Gui,
+        p: &mut Painter,
+        c: &mut Col,
+        factory: Paint,
+        stored: Option<Paint>,
+    ) -> Option<Option<Paint>> {
+        let mut paint = stored.unwrap_or(Paint {
+            rim: None,
+            caliper: None,
+            ..factory
+        });
+        let before = paint;
+
         let parts = if factory.caliper.is_some() { 5 } else { 4 };
         self.painting.part = self.painting.part.min(parts - 1);
         let part = self.painting.part;
@@ -179,26 +212,11 @@ impl Menu {
         let reset = c.take(44.);
         c.y += 16.;
         let was_reset = g.button(p, id("paintReset"), reset, "기본색으로", Kind::Soft);
-        let kept = if second {
-            &mut ctx.settings.two.paint
-        } else {
-            &mut ctx.settings.paint
-        };
         if was_reset {
             self.painting.hsv = None;
-            if kept.remove(key).is_none() {
-                return;
-            }
-        } else if paint != before {
-            kept.insert(key.into(), paint);
-        } else {
-            return;
+            return stored.is_some().then_some(None);
         }
-        ctx.dirty = true;
-        // Not pushed back while a slider is dragged, so the car keeps changing.
-        if self.car_soon <= 0. {
-            self.car_soon = 0.1;
-        }
+        (paint != before).then_some(Some(paint))
     }
 }
 

@@ -1,10 +1,11 @@
 //! `main.js` `events()`: world events to messages, lights and records.
+use super::state::won;
 use super::{Hud, Sector};
 use crate::bindings::{Act, Bindings};
 use crate::menu::fmt;
 use crate::records::{grip_key, Records};
 use crate::settings::Settings;
-use f1_core::world::{Event, EventKind, FlyStage, FsdNotice, RopeNotice, World};
+use f1_core::world::{Event, EventKind, FlyStage, FsdNotice, Refusal, RopeNotice, World};
 
 /// Result of a frame's events.
 #[derive(Default)]
@@ -264,6 +265,46 @@ impl Hud {
                     huds[n].message(t, 2.6);
                 }
                 EventKind::Evaded => huds[n].message("경찰을 따돌렸습니다", 2.6),
+                EventKind::Robbery => {
+                    huds[n].message("은행을 텁니다\n오래 담을수록 돈이 늘어요", 2.6);
+                }
+                EventKind::Secured { sum } => {
+                    let t = format!("{} 확보했습니다", with_object(&won(*sum)));
+                    huds[n].message(&t, 3.);
+                }
+                EventKind::Bought { kind } => {
+                    let t = format!(
+                        "{} 샀습니다\n매장 앞 길가에 세워 두었어요",
+                        with_object(&crate::menu::car_name(s, *kind))
+                    );
+                    huds[n].message(&t, 4.);
+                }
+                EventKind::Called { kind } => {
+                    let t = format!(
+                        "{} 가까운 길에 세워 두었어요",
+                        with_object(&crate::menu::car_name(s, *kind))
+                    );
+                    huds[n].message(&t, 2.6);
+                }
+                EventKind::Refused { why } => {
+                    let t = match why {
+                        Refusal::Wanted => "수배 중에는 살 수 없어요".into(),
+                        Refusal::Owned => "이미 가지고 있는 차예요".into(),
+                        Refusal::Money(left) => format!("{} 모자라요", with_subject(&won(*left))),
+                        Refusal::Seen => {
+                            "경찰이 보고 있어서 받아 주지 않아요\n먼저 따돌리세요".into()
+                        }
+                    };
+                    huds[n].message(&t, 2.8);
+                }
+                EventKind::Painted => huds[n].message("도색을 마쳤습니다", 2.4),
+                EventKind::Wallet => {
+                    if let Some(p) = &w.purse {
+                        s.money = p.money;
+                        s.garage = p.garage.iter().map(|g| g.0.key().into()).collect();
+                        out.dirty = true;
+                    }
+                }
                 EventKind::Busted => huds[n].message("검거되었습니다", 3.2),
                 EventKind::Robbed { name } => {
                     let who = if name.is_empty() {
@@ -324,6 +365,12 @@ impl Hud {
 }
 
 /// `name` with the Korean object particle that fits its last letter.
+fn with_subject(name: &str) -> String {
+    let last = name.chars().last().map_or(0, u32::from);
+    let closed = (0xac00..=0xd7a3).contains(&last) && (last - 0xac00) % 28 != 0;
+    format!("{name}{}", if closed { "이" } else { "가" })
+}
+
 fn with_object(name: &str) -> String {
     let last = name.chars().last().map_or(0, u32::from);
     let closed = (0xac00..=0xd7a3).contains(&last) && (last - 0xac00) % 28 != 0;

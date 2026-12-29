@@ -218,6 +218,25 @@ pub enum EventKind {
     },
     /// 승강기 문이 여닫힌다.
     Lift,
+    /// 은행을 털기 시작했다.
+    Robbery,
+    /// 훔친 돈이 내 돈이 됐다.
+    Secured {
+        sum: u64,
+    },
+    Bought {
+        kind: VehicleId,
+    },
+    /// 차고의 차를 불렀다.
+    Called {
+        kind: VehicleId,
+    },
+    Refused {
+        why: super::Refusal,
+    },
+    Painted,
+    /// 돈이나 차고가 바뀌었다. 저장할 때다.
+    Wallet,
     /// 경찰을 따돌렸다.
     Evaded,
     /// 검거됐다.
@@ -278,6 +297,13 @@ impl EventKind {
             E::Siren { .. } => "siren",
             E::Wanted { .. } => "wanted",
             E::Lift => "lift",
+            E::Robbery => "robbery",
+            E::Secured { .. } => "secured",
+            E::Bought { .. } => "bought",
+            E::Called { .. } => "called",
+            E::Refused { .. } => "refused",
+            E::Painted => "painted",
+            E::Wallet => "wallet",
             E::Evaded => "evaded",
             E::Busted => "busted",
             E::View { .. } => "view",

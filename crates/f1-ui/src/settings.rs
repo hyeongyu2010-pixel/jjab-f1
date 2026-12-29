@@ -251,6 +251,9 @@ pub struct Settings {
     pub crowd: String,
     /// Police in the free-roam city.
     pub police: bool,
+    /// 도시에서 번 돈 (원)과 산 차 (vehicle keys).
+    pub money: u64,
+    pub garage: Vec<String>,
 }
 
 /// How busy the city is.
@@ -378,6 +381,8 @@ impl Default for Settings {
             traffic: "many".into(),
             crowd: "many".into(),
             police: true,
+            money: 50_000_000,
+            garage: Vec::new(),
         }
     }
 }
@@ -473,6 +478,16 @@ impl Settings {
                 *v = "many".into();
             }
         }
+        self.money = self.money.min(f1_core::world::RICH);
+        let mut kept = Vec::new();
+        for key in std::mem::take(&mut self.garage) {
+            let sold = f1_core::vehicles::VehicleId::from_key(&key)
+                .is_some_and(|id| f1_core::world::price(id).is_some());
+            if sold && !kept.contains(&key) {
+                kept.push(key);
+            }
+        }
+        self.garage = kept;
         self.laps = self.laps.clamp(1, 30);
         self.grid = self.grid.clamp(1, 22);
         self.n_ai = self.n_ai.min(21);
