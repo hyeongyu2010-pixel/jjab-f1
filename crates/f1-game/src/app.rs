@@ -109,7 +109,7 @@ pub struct App {
     menu_rig: MenuRig,
     menu_orbit: Orbit,
     sound: Sound,
-    auto: Option<Auto>,
+    pub(crate) auto: Option<Auto>,
     pub timings: Timings,
     /// Simulation steps due since the last frame.
     steps: u32,

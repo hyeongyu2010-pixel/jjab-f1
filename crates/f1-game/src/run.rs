@@ -47,7 +47,7 @@ pub fn engine_test() -> std::process::ExitCode {
 
 /// `--auto <track> <vehicle> <mode> [--seconds N] [--capture-at T png]
 /// [--stats json] [--window] [--camera 0-5] [--size W H] [--quality key]
-/// [--ai N] [--split lr|tb]
+/// [--ai N] [--split lr|tb] [--pilot 1-5] [--stats-frames N]
 /// [--laps N] [--script file]` (see `script.rs`). A track of `menu` stays on the main menu of the default track.
 pub fn auto(args: &[String]) -> Result<(), String> {
     let (args, lan) = crate::app::lan::Script::parse(args)?;
@@ -87,6 +87,8 @@ pub fn auto(args: &[String]) -> Result<(), String> {
             }
             "--laps" => settings.laps = number(value()?)?,
             "--window" => auto.windowed = true,
+            "--pilot" => auto.pilot = number(value()?)? as usize,
+            "--stats-frames" => auto.last = number(value()?)? as usize,
             "--camera" => auto.camera = number(value()?)? % crate::camera::MODES,
             "--size" => {
                 width = number(value()?)?;
@@ -138,22 +140,28 @@ pub fn auto(args: &[String]) -> Result<(), String> {
 
 /// Percentiles of the race frames, as JSON.
 fn report(app: &App) -> String {
-    fn row(values: &[f32]) -> String {
+    let last = app.auto.as_ref().map_or(0, |a| a.last);
+    let row = |values: &[f32]| -> String {
         // The first frames build pipelines and bake the sky.
-        let mut v = values[values.len().min(30)..].to_vec();
+        let skip = match last {
+            0 => 30,
+            n => values.len().saturating_sub(n),
+        };
+        let mut v = values[values.len().min(skip)..].to_vec();
         if v.is_empty() {
             return "null".into();
         }
         v.sort_by(f32::total_cmp);
         let at = |q: f32| v[((v.len() - 1) as f32 * q) as usize];
         format!(
-            "{{\"n\":{},\"p50\":{:.2},\"p95\":{:.2},\"p99\":{:.2}}}",
+            "{{\"n\":{},\"mean\":{:.2},\"p50\":{:.2},\"p95\":{:.2},\"p99\":{:.2}}}",
             v.len(),
+            v.iter().sum::<f32>() / v.len() as f32,
             at(0.5),
             at(0.95),
             at(0.99)
         )
-    }
+    };
     let info = app.info.borrow();
     let intervals: Vec<f32> = info.intervals.iter().map(|t| t * 1000.).collect();
     let renderer = app.renderer.borrow();

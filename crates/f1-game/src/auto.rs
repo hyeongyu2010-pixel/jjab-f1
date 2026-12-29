@@ -14,6 +14,10 @@ pub struct Auto {
     pub lan: Option<crate::app::lan::Script>,
     /// Timed input (`--script`); the autopilot then stays off.
     pub script: Vec<(u32, crate::script::Command)>,
+    /// Autopilot level (`--pilot`); 0 is the default, 1.
+    pub pilot: usize,
+    /// Report only the last so many frames (`--stats-frames`); 0 reports all.
+    pub last: usize,
     /// Ticks since loading, for the script.
     pub clock: u32,
     started: bool,
@@ -26,7 +30,7 @@ impl Auto {
             world.skip_warmup();
         }
         if self.script.is_empty() && !self.started && world.phase == Phase::Race {
-            self.started = world.fsd_cmd(1);
+            self.started = world.fsd_cmd(self.pilot.max(1));
         }
     }
 }
