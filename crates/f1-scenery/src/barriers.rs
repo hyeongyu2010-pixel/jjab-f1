@@ -51,6 +51,29 @@ fn on_deck(t: &Track, i: usize) -> bool {
     deck && y - city.street_level(x, z).h > 1.0
 }
 
+/// `(first, count)` runs of barrier, leaving out an open gate.
+fn spans(t: &Track, sg: f64, step: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for a in (0..t.n).step_by(step) {
+        let end = (a + step).min(t.n);
+        let mut from = a;
+        while from < end {
+            if t.open_at(sg > 0.0, from) {
+                from += 1;
+                continue;
+            }
+            let to = (from + 1..end)
+                .find(|&i| t.open_at(sg > 0.0, i))
+                .unwrap_or(end);
+            if to - from > 2 {
+                out.push((from, to - from));
+            }
+            from = to;
+        }
+    }
+    out
+}
+
 pub fn barriers(b: &mut Builder) {
     let t = b.t;
     let g = b.g;
@@ -98,8 +121,7 @@ pub fn barriers(b: &mut Builder) {
     const CH: usize = 40;
     let (mut posts, mut fposts, mut backs) = (Vec::new(), Vec::new(), Vec::new());
     for sg in [1.0, -1.0] {
-        for a in (0..n).step_by(CH) {
-            let m = CH.min(n - a);
+        for (a, m) in spans(t, sg, CH) {
             let i = (a + (m >> 1)) % n;
             let s = t.s_signed(i);
             let main = s.abs() < 300.0;

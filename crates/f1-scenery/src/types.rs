@@ -196,6 +196,9 @@ pub enum Anim {
     /// Ferris wheel rim: draw with `transform * rotation_z(angle)`,
     /// `angle += dt * 0.03`.
     Wheel,
+    /// A distant stand-in for this circuit around the city, hidden while the
+    /// circuit itself is shown.
+    StandIn(u8),
 }
 
 /// One retained mesh.

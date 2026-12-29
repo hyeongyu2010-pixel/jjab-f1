@@ -5,7 +5,7 @@ use std::f64::consts::FRAC_PI_2;
 use f1_core::city::outer::CHANNEL;
 use f1_core::city::plan::{COLS, PROMENADE, ROWS, SHORE, TUNNEL, TUNNEL_HALF, TUNNEL_ROOF};
 use f1_core::city::{warp, Block, Zone, CORNER, CURB, ON_GRADE};
-use f1_core::jsmath::{cos, sin};
+use f1_core::jsmath::{cos, hypot, sin};
 
 use super::{Layer, Site, P};
 use crate::builder::*;
@@ -92,29 +92,53 @@ impl Ground<'_, '_> {
             a: [0.0, 0.0, 0.0, kind::GRASS],
             ..Default::default()
         };
+        let circuits = &self.s.city.circuits;
+        let depth = |x: f64, z: f64| circuits.iter().fold(-1e9, |m: f64, c| m.max(c.depth(x, z)));
         for v in vs.windows(2) {
             for u in us.windows(2) {
-                let (fu, fv) = (cuts(u[0], u[1], 5.0), cuts(v[0], v[1], 5.0));
-                let low: Vec<Vec<bool>> = fv
+                let (mu, mv) = ((u[0] + u[1]) * 0.5, (v[0] + v[1]) * 0.5);
+                let [x, z] = warp(mu, mv);
+                if hypot(x, z + 300.0) > super::sky::FIELD + 200.0 {
+                    continue;
+                }
+                let wide = (u[1] - u[0]).max(v[1] - v[0]);
+                let deep = depth(x, z);
+                if deep > wide {
+                    continue;
+                }
+                let rim = deep > -wide;
+                let step = if wide > 60.0 { 20.0 } else { 5.0 };
+                let (fu, fv) = (cuts(u[0], u[1], step), cuts(v[0], v[1], step));
+                // 길 밑과 서킷 구역 안쪽은 낮춘다
+                let low: Vec<Vec<f64>> = fv
                     .iter()
                     .map(|&v| {
                         let at = |&u: &f64| {
                             let [x, z] = warp(u, v);
-                            self.under(x, z, -0.3)
+                            let d = if rim { depth(x, z) } else { -1.0 };
+                            if d > 0.0 {
+                                0.04 + 0.05 * d
+                            } else if self.under(x, z, -0.3) {
+                                0.35
+                            } else {
+                                0.0
+                            }
                         };
                         fu.iter().map(at).collect()
                     })
                     .collect();
-                if !low.iter().flatten().any(|&q| q) {
+                if !low.iter().flatten().any(|&q| q > 0.0) {
                     self.patch(u, v, 0.0, grass);
                     continue;
                 }
                 for j in 0..fv.len() - 1 {
                     for i in 0..fu.len() - 1 {
-                        let q = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)].map(|(i, j)| {
-                            let down = if low[j][i] { -0.35 } else { 0.0 };
-                            self.point(fu[i], fv[j], down, grass(0.0, 0.0))
-                        });
+                        let q = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)];
+                        if q.iter().all(|&(i, j)| low[j][i] > 1.2) {
+                            continue;
+                        }
+                        let q =
+                            q.map(|(i, j)| self.point(fu[i], fv[j], -low[j][i], grass(0.0, 0.0)));
                         self.layer.at(q[0].p[0], q[0].p[2]).quad(q);
                     }
                 }
@@ -392,14 +416,30 @@ pub(super) fn ground(b: &mut Builder, s: &Site) {
     // 도시 둘레의 들판
     let (u0, u1) = (COLS[0].at - COLS[0].half, last.at + last.half);
     let v0 = ROWS[0].at - ROWS[0].half;
-    g.field(&cuts(-2600.0, u0, 40.0), &cuts(-2800.0, PROMENADE, 40.0));
-    let vs = cuts(-2800.0, PROMENADE, 40.0);
+    let mut far = if s.race.is_some() {
+        vec![-2800.0]
+    } else {
+        cuts(-5800.0, -2800.0, 150.0)
+    };
+    let mut vs = far.clone();
+    vs.extend(&cuts(-2800.0, PROMENADE, 40.0)[1..]);
+    let sides = if s.race.is_some() {
+        vec![-2600.0]
+    } else {
+        cuts(-5600.0, -2600.0, 150.0)
+    };
+    let mut west = sides.clone();
+    west.extend(&cuts(-2600.0, u0, 40.0)[1..]);
+    let mut east = cuts(c1, 2600.0, 40.0);
+    east.extend(sides.iter().rev().skip(1).map(|u| -u));
+    g.field(&west, &vs);
     g.field(&cuts(u1, c0, 40.0), &vs);
-    g.field(&cuts(c1, 2600.0, 40.0), &vs);
+    g.field(&east, &vs);
     let head = vs.partition_point(|&v| v < end - 6.0) - 1;
     g.field(&cuts(c0, c1, 40.0), &vs[..=head]);
     g.field(&cuts(c0, c1, 3.0), &cuts(vs[head], PROMENADE, 4.0));
-    g.field(&cuts(u0, u1, 40.0), &cuts(-2800.0, v0, 40.0));
+    far.extend(&cuts(-2800.0, v0, 40.0)[1..]);
+    g.field(&cuts(u0, u1, 40.0), &far);
 
     let m = material(b);
     g.layer.flush(b, "street", m, RECEIVE);

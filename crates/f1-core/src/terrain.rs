@@ -292,6 +292,45 @@ impl Terrain {
         }
     }
 
+    /// `rect` 안만 남기고 높이를 `f(x, z, h)`로 바꾼다. 나무도 땅을 따라간다.
+    pub(crate) fn settle(&mut self, rect: [f64; 4], f: impl Fn(f64, f64, f64) -> f64) {
+        let cell = |v: f64| (v / self.c).floor().max(0.0) as usize;
+        let (a, b) = (cell(rect[0] - self.x0), cell(rect[1] - self.z0));
+        let w = (cell(rect[2] - self.x0) + 2).min(self.w) - a;
+        let h = (cell(rect[3] - self.z0) + 2).min(self.h) - b;
+        let pick = |v: &[f32]| -> Vec<f32> {
+            (0..w * h)
+                .map(|k| v[(b + k / w) * self.w + a + k % w])
+                .collect()
+        };
+        let (e, mut g) = (pick(&self.e), pick(&self.g));
+        let (x0, z0) = (self.x0 + a as f64 * self.c, self.z0 + b as f64 * self.c);
+        for (k, v) in g.iter_mut().enumerate() {
+            let (x, z) = (x0 + (k % w) as f64 * self.c, z0 + (k / w) as f64 * self.c);
+            *v = f(x, z, f64::from(*v)) as f32;
+        }
+        (self.e, self.g, self.w, self.h) = (e, g, w, h);
+        (self.x0, self.z0) = (x0, z0);
+        self.x1 = x0 + (w - 1) as f64 * self.c;
+        self.z1 = z0 + (h - 1) as f64 * self.c;
+        self.clear_trees(|x, z| {
+            x > rect[0] + 4.0 && x < rect[2] - 4.0 && z > rect[1] + 4.0 && z < rect[3] - 4.0
+        });
+    }
+
+    /// `keep`이 아닌 나무를 뺀다.
+    pub(crate) fn clear_trees(&mut self, keep: impl Fn(f64, f64) -> bool) {
+        let mut out = Vec::with_capacity(self.trees.len());
+        for q in self.trees.as_chunks::<6>().0 {
+            let (x, z) = (f64::from(q[0]), f64::from(q[2]));
+            if keep(x, z) {
+                let y = (self.h(x, z) - 0.15) as f32;
+                out.extend([q[0], y, q[2], q[3], q[4], q[5]]);
+            }
+        }
+        self.trees = out;
+    }
+
     pub(crate) fn with_city(mut self, city: Arc<City>) -> Self {
         self.city = Some(city);
         self

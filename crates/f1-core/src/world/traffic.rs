@@ -541,6 +541,15 @@ impl World {
     pub(crate) fn put_on_road(&mut self, i: usize) {
         let r = roads();
         let at = self.cars[i].p.map(|v| if v.is_finite() { v } else { 0.0 });
+        let on = self.track.city.as_ref().and_then(|c| {
+            let q = c.circuits.iter().find(|q| q.depth(at[0], at[2]) > 60.0)?;
+            let o = q.locate(at[0], at[2]);
+            let p = q.track.at(o.i as f64 + o.f, 0.0);
+            Some(([p.x, p.y, p.z], [p.ax, p.az]))
+        });
+        if let Some((p, f)) = on {
+            return self.stand_at(i, p, f);
+        }
         let (lane, s) = r.nearest([at[0], at[1].max(0.0), at[2]]);
         let (p, f) = r.lanes[lane].path.at(s);
         self.stand_at(i, p, f);

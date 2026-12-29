@@ -265,6 +265,19 @@ impl HudState {
                 leader: None,
             });
         }
+        if let Some(v) = w.visits.get(n).and_then(|v| v.as_ref()) {
+            let city = w.track.city.as_ref();
+            h.lap = Some(LapPanel {
+                head: city
+                    .and_then(|c| c.circuits.get(v.circuit))
+                    .map_or(String::new(), |c| c.track.meta.name.to_string()),
+                time: fmt(v.lap),
+                invalid: v.lap.is_some() && !v.valid,
+                best: format!("이번 최고 {}", fmt(v.best)),
+                pole: v.last.map(|t| format!("지난 랩 {}", fmt(Some(t)))),
+                leader: None,
+            });
+        }
         // Seeing a drift or a booster once is enough; drop the hint for good.
         if h.drift.is_some() {
             hints.drift = 99.;

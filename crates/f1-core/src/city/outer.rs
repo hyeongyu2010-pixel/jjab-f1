@@ -4,6 +4,7 @@
 //! [`super::roads`]가 도심의 차로망에 잇는다.
 
 use super::plan::round_path;
+use super::plots::{Placed, ROAD_HALF};
 use super::roads::Node;
 use super::strip::{Strip, StripKind};
 use super::{land, unwarp, warp};
@@ -86,7 +87,7 @@ fn length(p: &[[f64; 2]]) -> Vec<f64> {
 }
 
 /// 약 4 m 간격으로 고르게 다시 나눈다.
-fn even(p: &[[f64; 2]]) -> Vec<[f64; 2]> {
+pub(super) fn even(p: &[[f64; 2]]) -> Vec<[f64; 2]> {
     let s = length(p);
     let total = s[s.len() - 1];
     let n = (total / 4.0).round().max(2.0) as usize;
@@ -114,7 +115,7 @@ fn draw(p: &[[f64; 3]]) -> Vec<[f64; 2]> {
 }
 
 /// 월드의 점들을 지나는 매끄러운 곡선.
-fn curve(p: &[[f64; 2]]) -> Vec<[f64; 2]> {
+pub(super) fn curve(p: &[[f64; 2]]) -> Vec<[f64; 2]> {
     let n = p.len();
     let mut out = Vec::new();
     for i in 0..n - 1 {
@@ -290,7 +291,7 @@ fn spread(r: f64) -> f64 {
 }
 
 /// 바깥의 길을 모두 놓는다. `base`는 첫 길의 번호.
-pub(super) fn build(base: usize) -> (Vec<Strip>, Outer) {
+pub(super) fn build(base: usize, circuits: &[Placed]) -> (Vec<Strip>, Outer) {
     let mut p = Plan {
         strips: Vec::new(),
         base,
@@ -596,6 +597,11 @@ pub(super) fn build(base: usize) -> (Vec<Strip>, Outer) {
     }
     for (g, list) in arms.into_iter().enumerate() {
         p.round(mid[at[g]], BIG, gates[g].4, list);
+    }
+    for c in circuits {
+        let name = c.track.meta.name;
+        let s = Strip::new(name, StripKind::Rural, ROAD_HALF, c.road.clone());
+        p.strips.push(s);
     }
     (p.strips, p.o)
 }

@@ -28,7 +28,7 @@ pub(super) fn landmarks(b: &mut Builder, s: &Site) {
 }
 
 /// 두 점을 잇는 네모난 막대.
-fn rod(m: &mut Mesh, a: DVec3, b: DVec3, r: f64, c: [f32; 3]) {
+pub(super) fn rod(m: &mut Mesh, a: DVec3, b: DVec3, r: f64, c: [f32; 3]) {
     let d = (b - a).normalize_or(DVec3::Y);
     let side = d
         .cross(if d.y.abs() > 0.9 { DVec3::X } else { DVec3::Y })
@@ -249,9 +249,9 @@ pub(super) fn woods(
         return;
     }
     let mut rng = Lcg(0xf0_2e57);
-    for _ in 0..(9000.0 * dens) as usize {
+    for _ in 0..(26000.0 * dens) as usize {
         let (a, r, q) = (rng.next_f64() * TAU, rng.next_f64(), rng.next_f64());
-        let d = 2280.0 * r.sqrt();
+        let d = 3900.0 * r.sqrt();
         let (x, z) = (cos(a) * d, -300.0 + sin(a) * d);
         let [u, v] = unwarp(x, z);
         let inside = u.abs() < 1462.0 && v > -982.0;
@@ -259,7 +259,8 @@ pub(super) fn woods(
         if inside || water || v > 440.0 || fbm(x / 210.0 + 4.0, z / 210.0) < 0.5 {
             continue;
         }
-        if s.city.strips_at(x, z, 5.0).next().is_some()
+        if s.city.circuits.iter().any(|c| c.depth(x, z) > -12.0)
+            || s.city.strips_at(x, z, 5.0).next().is_some()
             || s.city
                 .outer
                 .rounds
@@ -275,7 +276,7 @@ pub(super) fn woods(
 
 const GUIDES: [(&str, &str); 4] = [
     ("서해온 나들목", "서쪽 도심 · 굽은 해안도로"),
-    ("북해온 나들목", "은하 도심 · 솔마루"),
+    ("북해온 나들목", "은하 도심 · 몬차 서킷"),
     ("동해온 나들목", "북항 · 골목시장"),
     ("해안 로터리", "노을 해변 · 해온대교"),
 ];

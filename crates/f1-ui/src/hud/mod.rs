@@ -47,6 +47,19 @@ impl MapShape {
                 }
                 streets.push((pts, s.half as f32, s.strip.is_some()));
             }
+            for c in t.city.iter().flat_map(|c| &c.circuits) {
+                let q = &c.track;
+                let mut pts: Vec<Vec2> = (0..q.n)
+                    .step_by(6)
+                    .map(|i| Vec2::new(q.px[i], q.pz[i]))
+                    .collect();
+                pts.push(pts[0]);
+                for &p in &pts {
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+                streets.push((pts, q.wl[0] * 1.6, false));
+            }
             // Elevated roads cross over the streets.
             streets.sort_by_key(|s| s.2);
             land = city_land();
@@ -280,7 +293,7 @@ impl Hud {
         p.cv.save();
         p.cv.clip_rect(a.pos(), a.size(), 0.);
         board(p, state, a, narrow, short, split);
-        lap(p, state, &self.sectors, a, narrow, split);
+        let below = lap(p, state, &self.sectors, a, narrow, split);
         if let Some(m) = map {
             let r = if split {
                 rect(a.x + 10., a.bottom() - 130., 120., 120.)
@@ -302,7 +315,7 @@ impl Hud {
         }
         if let Some((sum, loot)) = state.money {
             let s = style(if split { 15. } else { 20. }, 800, WHITE).shadowed();
-            let y = a.y + if split { 14. } else { 18. };
+            let y = below.map_or(a.y + if split { 14. } else { 18. }, |y| y + 10.);
             let x = a.right() - 18.;
             p.text(s, x, y, Align::Right, &state::won(sum));
             if loot > 0 {
@@ -542,6 +555,7 @@ fn board(p: &mut Painter, state: &HudState, a: Rect, narrow: bool, short: bool, 
     }
 }
 
+/// The lap panel. Returns its lower edge.
 fn lap(
     p: &mut Painter,
     state: &HudState,
@@ -549,8 +563,8 @@ fn lap(
     a: Rect,
     narrow: bool,
     split: bool,
-) {
-    let Some(l) = &state.lap else { return };
+) -> Option<f32> {
+    let l = state.lap.as_ref()?;
     let (m, padx, pady, min, big, small, bar) = if split {
         (10., 10., 7., 130., 20., 12., 34.)
     } else if narrow {
@@ -598,6 +612,7 @@ fn lap(
         let bx = x - (3 - i) as f32 * (bar + 4.) + 4.;
         p.fill(rect(bx, y, bar, 6.), 2., c);
     }
+    Some(r.bottom())
 }
 
 /// The streets around the player, north up.

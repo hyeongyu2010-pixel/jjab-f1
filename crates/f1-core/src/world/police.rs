@@ -259,7 +259,11 @@ impl World {
         };
         if t.level > 0 {
             if let Some((at, v)) = self.suspect(t.who) {
-                self.pursue(&mut t, at, v, h);
+                if self.on_circuit(at) {
+                    self.give_up(&mut t, h);
+                } else {
+                    self.pursue(&mut t, at, v, h);
+                }
             }
         } else {
             self.dismiss(&mut t);
@@ -729,6 +733,18 @@ impl World {
     }
 
     /// 수배가 풀리면 경찰차는 불을 끄고 보이지 않는 데서 사라진다.
+    /// 서킷 앞에서 추격을 멈춘다.
+    fn give_up(&mut self, t: &mut Police, h: f64) {
+        self.dismiss(t);
+        t.caught = 0.0;
+        t.hidden = t.hidden.max(0.0) + h * 2.0;
+        if t.hidden > EVADE[usize::from(t.level)] {
+            t.level = 0;
+            t.heat = 0.0;
+            self.emit(EventKind::Evaded);
+        }
+    }
+
     fn dismiss(&mut self, t: &mut Police) {
         for k in 0..UNITS {
             if !t.units[k].on {

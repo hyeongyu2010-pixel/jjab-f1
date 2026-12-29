@@ -90,6 +90,8 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
             ..Scene::default()
         };
     }
+    // A circuit placed around the city shares the city's sky and hills.
+    let placed = track.gate.is_some();
     road::road(&mut b, &prof);
     if let Some(city) = &track.city {
         city::race(&mut b, city);
@@ -115,8 +117,10 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
     pit::paints(&mut b);
     if track.city.is_none() {
         trees::trees(&mut b);
-        backdrop::backdrop(&mut b);
-        backdrop::landmark(&mut b);
+        if !placed {
+            backdrop::backdrop(&mut b);
+            backdrop::landmark(&mut b);
+        }
     }
     let grass = (detail.grass > 0.0).then(|| grass::lod(&mut b));
     Scene {

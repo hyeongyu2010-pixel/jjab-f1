@@ -47,7 +47,7 @@ struct ChunkDraw {
     mesh: MeshId,
     material: MaterialId,
     transform: DMat4,
-    wheel: bool,
+    anim: scenery::Anim,
 }
 
 struct Level {
@@ -94,6 +94,8 @@ pub struct SceneryView {
     wheel: f64,
     time: f64,
     shadow_far: f32,
+    /// The circuit around the city whose stand-in is hidden.
+    pub shown: Option<u8>,
 }
 
 /// Feeds a scene into the renderer a piece at a time.
@@ -154,6 +156,13 @@ impl SceneryLoader {
         }
         view.add_extras(r, scene, track);
         true
+    }
+
+    pub(crate) fn empty() -> Self {
+        Self {
+            view: SceneryView::default(),
+            step: 0,
+        }
     }
 
     /// The loaded view; call after `step` returned true.
@@ -319,7 +328,7 @@ impl SceneryView {
             mesh,
             material,
             transform: c.transform,
-            wheel: c.anim == scenery::Anim::Wheel,
+            anim: c.anim,
         });
     }
 
@@ -438,10 +447,10 @@ impl SceneryView {
             }
         }
         for c in &self.chunks {
-            let transform = if c.wheel {
-                c.transform * DMat4::from_rotation_z(self.wheel)
-            } else {
-                c.transform
+            let transform = match c.anim {
+                scenery::Anim::Wheel => c.transform * DMat4::from_rotation_z(self.wheel),
+                scenery::Anim::StandIn(k) if self.shown == Some(k) => continue,
+                _ => c.transform,
             };
             r.draw(c.mesh, c.material, transform);
         }

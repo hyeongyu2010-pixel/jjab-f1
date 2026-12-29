@@ -59,7 +59,8 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
             if half_w > 4.0 { paint += band(q, -0.01, 0.075, fd) * dash(sa, 5.0, 13.0, fs); }
         } else if kind > 6.5 {
             yellow = band(q, 0.12, 0.26, fd);
-            paint = band(q, 4.4, 4.55, fd) * dash(sa, 5.0, 13.0, fs) + band(q, half_w - 0.75, half_w - 0.6, fd);
+            paint = band(q, half_w - 0.75, half_w - 0.6, fd);
+            if half_w > 7.0 { paint += band(q, 4.4, 4.55, fd) * dash(sa, 5.0, 13.0, fs); }
         } else {
             let lanes = select(select(3.4, 3.3, half_w < 10.5), 3.4, half_w < 7.0);
             // distance from each end, for crossings and stop lines

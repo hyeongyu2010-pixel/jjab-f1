@@ -126,6 +126,15 @@ pub struct Cross {
     pub gap: f64,
 }
 
+/// 방호벽을 연 곳. 도시 둘레에 놓은 서킷에만 있다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gate {
+    pub left: bool,
+    /// 가운데 샘플과 반 길이 (샘플 수).
+    pub at: usize,
+    pub half: usize,
+}
+
 /// 위치 질의의 입출력 (원본의 `o` 객체). 바퀴, 보행자 등이 하나씩 들고 있으며
 /// `i`는 다음 질의의 힌트가 된다.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -224,6 +233,7 @@ pub struct Track {
     pub city: Option<std::sync::Arc<crate::city::City>>,
     /// 도시 전체를 달리는 자유 주행. 중심선은 위치를 세는 데만 쓴다.
     pub roam: bool,
+    pub gate: Option<Gate>,
 }
 
 type Cells = HashMap<(i64, i64), Vec<usize>>;
@@ -310,6 +320,7 @@ impl Track {
             cross: Vec::new(),
             city: None,
             roam: false,
+            gate: None,
         };
         if let Some(off) = &raw.off {
             t.jumps = off.jumps.clone();
@@ -713,6 +724,31 @@ impl Track {
             };
             close(j) && close(i)
         })
+    }
+
+    /// `i`번 샘플의 방호벽이 열려 있는지.
+    pub fn open_at(&self, left: bool, i: usize) -> bool {
+        self.gate.is_some_and(|g| {
+            let d = g.at.abs_diff(i);
+            g.left == left && d.min(self.n - d) <= g.half
+        })
+    }
+
+    /// 서킷 전체를 평행 이동한다.
+    pub(crate) fn shift(&mut self, by: [f64; 3]) {
+        let add = |a: &mut Vec<f32>, d: f64| {
+            for v in a {
+                *v = (f64::from(*v) + d) as f32;
+            }
+        };
+        add(&mut self.px, by[0]);
+        add(&mut self.lx, by[0]);
+        add(&mut self.pz, by[2]);
+        add(&mut self.lz, by[2]);
+        add(&mut self.py, by[1]);
+        if let Some(a) = &mut self.py0 {
+            add(a, by[1]);
+        }
     }
 
     /// 출발선 기준 부호 있는 s (`S0`): 뒤쪽 절반은 음수.

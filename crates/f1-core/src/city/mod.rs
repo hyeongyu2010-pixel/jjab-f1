@@ -10,6 +10,7 @@ pub mod kerb;
 pub mod lots;
 pub mod outer;
 pub mod plan;
+pub mod plots;
 pub mod roads;
 mod solid;
 pub mod street;
@@ -73,12 +74,20 @@ fn channel(x: f64, z: f64) -> f64 {
 /// 땅 높이와 기울기 `(h, dh/dx, dh/dz)`. `v`는 이 자리의 격자 좌표.
 pub fn land(x: f64, z: f64, v: f64) -> [f64; 3] {
     // 바다에서 내륙으로 완만하게 오른다
-    let q = (430.0 - z) * 0.5;
+    let (zc, flat) = if z < NORTH {
+        // 북쪽 들판은 평평해진다
+        let t = NORTH - z;
+        let k = 1.0 + t / 150.0;
+        (NORTH - t / k, 1.0 / (k * k))
+    } else {
+        (z, 1.0)
+    };
+    let q = (430.0 - zc) * 0.5;
     let r = hypot(q, 60.0);
     let (a, b) = (0.012, 5.0);
     let mut h = 3.2 + a * (q + r) + b * sin(x / 460.0 + 1.0) * smooth(300.0, -700.0, z);
     let mut hx = b / 460.0 * cos(x / 460.0 + 1.0) * smooth(300.0, -700.0, z);
-    let mut hz = a * (-0.5 - 0.5 * q / r);
+    let mut hz = a * (-0.5 - 0.5 * q / r) * flat;
     if x > 1480.0 && x < 1760.0 && v > -260.0 {
         // 북항 수로
         let q = channel(x, z);
@@ -101,6 +110,9 @@ pub fn land(x: f64, z: f64, v: f64) -> [f64; 3] {
     }
     [h, hx, hz]
 }
+
+/// 이보다 북쪽은 더 높아지지 않는다.
+const NORTH: f64 = -1480.0;
 
 /// 땅에 놓인 바깥 길과 그 땅의 높이 차이는 이보다 작다.
 pub const ON_GRADE: f64 = 0.4;
@@ -185,6 +197,8 @@ pub struct City {
     pub strips: Vec<Strip>,
     /// 도심 바깥 길의 차로. 자유 주행에만 있다.
     pub outer: outer::Outer,
+    /// 도시 둘레의 서킷. 자유 주행에만 있다.
+    pub circuits: Vec<plots::Placed>,
     /// 거리의 살림. 자유 주행에만 있다.
     pub furniture: Vec<furniture::Item>,
     /// `(층 도로, 조각)`.
@@ -246,6 +260,7 @@ impl City {
             cells,
             strips: vec![skyway(), tunnel()],
             outer: outer::Outer::default(),
+            circuits: Vec::new(),
             furniture: Vec::new(),
             segs: Vec::new(),
             seg_grid: Grid::default(),
@@ -264,7 +279,8 @@ impl City {
             pads: Vec::new(),
         };
         if open {
-            let (strips, outer) = outer::build(c.strips.len());
+            c.circuits = plots::place();
+            let (strips, outer) = outer::build(c.strips.len(), &c.circuits);
             c.strips.extend(strips);
             c.outer = outer;
         }
@@ -279,6 +295,9 @@ impl City {
             c.pads.extend(v.pads(i));
         }
         c.strip_walls();
+        for q in &c.circuits {
+            q.walls(&mut c.walls);
+        }
         for b in &c.buildings {
             let k = b.k;
             for i in 0..4 {
@@ -347,7 +366,7 @@ impl City {
                     let p = s.side(k, sg * (s.half + 0.3));
                     let [_, v] = unwarp(p[0], p[2]);
                     let land = land(p[0], p[2], v)[0];
-                    let level = (land - p[1]).abs() < 0.25;
+                    let level = s.kind == StripKind::Rural || (land - p[1]).abs() < 0.25;
                     let joined = self
                         .strips_at(p[0], p[2], 0.0)
                         .any(|(j, on)| j != i && (on.h - p[1]).abs() < 0.6);
@@ -496,6 +515,13 @@ impl City {
 
     /// 층 도로를 뺀 땅.
     pub fn street_level(&self, x: f64, z: f64) -> Ground {
+        self.level_at(x, z, 1e4)
+    }
+
+    fn level_at(&self, x: f64, z: f64, y: f64) -> Ground {
+        if let Some(g) = self.circuits.iter().find_map(|c| c.level(x, z, y)) {
+            return g;
+        }
         let [u, v] = unwarp(x, z);
         let [mut h, dx, dz] = land(x, z, v);
         let (surf, e, spot);
@@ -567,7 +593,7 @@ impl City {
             });
         }
         if !open {
-            let mut g = self.street_level(x, z);
+            let mut g = self.level_at(x, z, y);
             for v in &self.venues {
                 if let Some([h, dx, dz]) = v.level(x, z, g.h) {
                     (g.h, g.dx, g.dz, g.surf) = (h, dx, dz, surf::ROAD);

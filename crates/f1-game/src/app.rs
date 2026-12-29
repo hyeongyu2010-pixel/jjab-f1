@@ -38,6 +38,7 @@ use f1_ui::bindings::Act;
 use f1_ui::menu::MenuAction;
 use f1_ui::settings::Settings;
 use f1_ui::{Command, FrameInfo as UiFrame, Output, Screen, Ui};
+use f1_view::plots::Plots;
 use f1_view::scenery::{self, SceneryFrame, SceneryLoader, SceneryView};
 use f1_view::world::{Draw, Eye, WorldView};
 use std::{cell::RefCell, rc::Rc, sync::mpsc, sync::Arc, time::Instant};
@@ -102,6 +103,8 @@ pub struct App {
     /// The circuit on screen.
     circuit: Option<Circuit>,
     scenery: Option<SceneryView>,
+    /// The circuit around the city that is near enough to be shown.
+    plots: Plots,
     /// The speed profile the racing line is coloured for.
     line_profile: Option<Arc<[f32]>>,
     effects: Option<Effects>,
@@ -194,6 +197,7 @@ impl App {
             state: State::Menu,
             circuit: None,
             scenery: None,
+            plots: Plots::default(),
             line_profile: None,
             effects: None,
             cars,
@@ -278,6 +282,7 @@ impl App {
                     if let Some(old) = self.scenery.take() {
                         old.unload(&mut r);
                     }
+                    self.plots.clear(&mut r);
                     let loader = SceneryLoader::new(&built.scene, &self.quality);
                     l.text = loading::stage(0.0).into();
                     l.install = Some((built, loader));
@@ -937,6 +942,12 @@ impl App {
                 aim: None,
             };
             view.update(&mut r, &w.track, &frame);
+            if let Some(city) = w.track.city.as_ref().filter(|_| w.track.roam) {
+                let block = self.auto.as_ref().is_some_and(|a| !a.windowed);
+                self.plots
+                    .update(&mut r, city, &self.quality, &frame, block);
+                view.shown = self.plots.shown();
+            }
         }
         let colors = self.ui.settings.col.clone();
         let draw = Draw {

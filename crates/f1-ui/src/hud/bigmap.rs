@@ -177,23 +177,40 @@ impl BigMap {
         if w.track.roam {
             let s = style((17. * k).clamp(11., 16.), 700, WHITE);
             let edge = s.color(rgba(15, 17, 19, 0.8));
-            for (name, u, v) in PLACES {
-                let q = warp(u, v);
-                let q = to(m.map(q[0], q[1]));
-                let (x, y) = (q.x - p.measure(s, name) / 2., q.y - s.height() / 2.);
+            // A name that would cover an earlier one moves up or down.
+            let mut taken: Vec<Rect> = vec![];
+            let mut name = |p: &mut Painter, x: f32, y: f32, text: &str| {
+                let (w, h) = (p.measure(s, text), s.height());
+                let y = [0., 1., -1., 2., -2.]
+                    .map(|i| y + i * h)
+                    .into_iter()
+                    .find(|&y| {
+                        let free = |r: &Rect| {
+                            x > r.right() || x + w < r.x || y >= r.bottom() || y + h <= r.y
+                        };
+                        taken.iter().all(free)
+                    })
+                    .unwrap_or(y);
+                taken.push(rect(x, y, w, h));
                 for (dx, dy) in [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)] {
-                    p.text(edge, x + dx, y + dy, Align::Left, name);
+                    p.text(edge, x + dx, y + dy, Align::Left, text);
                 }
-                p.text(s, x, y, Align::Left, name);
-            }
+                p.text(s, x, y, Align::Left, text);
+            };
             for v in w.track.city.iter().flat_map(|c| &c.venues) {
                 let q = to(m.map(v.c[0], v.c[1]));
                 dot(p, q, 9., css(super::state::venue_colour(v.kind)));
-                let (x, y) = (q.x + 12. * k, q.y - s.height() / 2.);
-                for (dx, dy) in [(-1.2, 0.), (1.2, 0.), (0., -1.2), (0., 1.2)] {
-                    p.text(edge, x + dx, y + dy, Align::Left, v.name);
-                }
-                p.text(s, x, y, Align::Left, v.name);
+                name(p, q.x + 12. * k, q.y - s.height() / 2., v.name);
+            }
+            let places = PLACES.iter().map(|&(name, u, v)| (name, warp(u, v)));
+            let circuits = w.track.city.iter().flat_map(|c| &c.circuits).map(|c| {
+                let r = c.rect;
+                (c.track.meta.name, [(r[0] + r[2]) / 2., (r[1] + r[3]) / 2.])
+            });
+            for (text, q) in places.chain(circuits) {
+                let q = to(m.map(q[0], q[1]));
+                let x = q.x - p.measure(s, text) / 2.;
+                name(p, x, q.y - s.height() / 2., text);
             }
         }
         if let Some(d) = ap.and_then(|(_, a)| a.dest) {

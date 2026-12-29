@@ -32,6 +32,7 @@ mod staff;
 mod traffic;
 mod types;
 mod tyres;
+mod visit;
 mod warmup;
 mod weather;
 
@@ -50,9 +51,11 @@ pub use traffic::{Guide, Traffic};
 pub use types::*;
 pub(crate) use tyres::grip_limit;
 pub use tyres::{PitReason, PitStop, TyreHud, TyreRace, WheelHud};
+pub use visit::Visit;
 pub use warmup::WarmState;
 
 use crate::ai::{lap_sim, zones, Driver, DriverOpts, Obstacle, PedObstacle};
+use crate::city::SEA;
 use crate::jsmath::{clamp, hypot, round, sin};
 use crate::people;
 use crate::physics::{collide, Car, DriverKind, Loc, PhysicsContext, STEP};
@@ -136,6 +139,9 @@ pub enum Phase {
     Race,
 }
 
+/// 자유 주행에서 나갈 수 있는 거리.
+const EDGE: f64 = 5250.0;
+
 /// 경기 하나의 전체 상태.
 #[derive(Debug, Clone)]
 pub struct World {
@@ -205,6 +211,10 @@ pub struct World {
     /// 돈과 차고.
     pub purse: Option<Box<Purse>>,
     pub police: Option<Box<Police>>,
+    /// 플레이어마다 도시 둘레의 서킷에서 재는 랩.
+    pub visits: Vec<Option<Visit>>,
+    /// 물에 빠진 차의 `id`와 지난 시간.
+    wet: Vec<(usize, f64)>,
     /// 도시 지도에 찍은 목적지.
     pub guide: Option<Guide>,
 }
@@ -308,6 +318,8 @@ impl World {
             staff: Vec::new(),
             purse: None,
             police: None,
+            visits: Vec::new(),
+            wet: Vec::new(),
             guide: None,
             net: None,
         }
@@ -810,7 +822,13 @@ impl World {
         for _ in 0..n {
             self.substep(&track);
         }
+        if track.roam {
+            self.visit_tick(h);
+        }
         for i in 0..self.cars.len() {
+            if track.roam && self.cars[i].p[1] < SEA + 2.5 {
+                self.sink(i, h);
+            }
             let c = &self.cars[i];
             if c.far {
                 continue;
@@ -819,7 +837,7 @@ impl World {
                 && !c.towed
                 && (c.p[0].is_nan()
                     || c.p[1] < f64::from(track.py[c.loc.i]) - 30.0
-                    || track.roam && (c.p[1] < -1.2 || c.p[0].abs().max(c.p[2].abs()) > 2550.0))
+                    || track.roam && (c.p[1] < -5.0 || hypot(c.p[0], c.p[2] + 300.0) > EDGE))
             {
                 self.reset_at(i);
             }

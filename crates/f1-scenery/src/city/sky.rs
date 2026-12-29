@@ -15,9 +15,16 @@ use crate::types::*;
 
 const SECTORS: usize = 12;
 const SPOKES: usize = 288;
-const RINGS: [f64; 14] = [
+/// 시가지 서킷의 둘레 산과, 서킷들이 놓인 들판이 넓은 자유 주행의 산.
+const NEAR: [f64; 14] = [
     2300.0, 2500.0, 2800.0, 3200.0, 3600.0, 4000.0, 4500.0, 5000.0, 5600.0, 6300.0, 7000.0, 7800.0,
     8600.0, 9400.0,
+];
+/// 들판이 끝나는 거리.
+pub(super) const FIELD: f64 = 5300.0;
+const FAR: [f64; 14] = [
+    5300.0, 5500.0, 5700.0, 5950.0, 6250.0, 6600.0, 7000.0, 7500.0, 8000.0, 8600.0, 9300.0,
+    10_100.0, 11_000.0, 12_000.0,
 ];
 /// 먼바다의 섬: `[x, z, 높이, 폭]`.
 const ISLES: [[f64; 4]; 4] = [
@@ -27,16 +34,24 @@ const ISLES: [[f64; 4]; 4] = [
     [3600.0, 2500.0, 120.0, 300.0],
 ];
 
-fn height(x: f64, z: f64, r: f64) -> f64 {
+fn height(x: f64, z: f64, r: f64, wide: bool) -> f64 {
     let [_, v] = unwarp(x, z);
     let base = land(x, z, v)[0];
     let inland = smooth(500.0, -900.0, z);
     let hills = (fbm(x / 1500.0 + 5.0, z / 1500.0 + 2.0) - 0.28).max(0.0) * 900.0
         + (fbm(x / 380.0, z / 380.0) - 0.5) * 70.0;
-    base + hills.max(0.0) * inland * smooth(2350.0, 5200.0, r)
+    let (rise, sunk) = if wide {
+        // 들판과 겹치는 곳에서는 살짝 밑에 깔린다
+        (smooth(5350.0, 7600.0, r), 1.5 * smooth(6000.0, 5700.0, r))
+    } else {
+        (smooth(2350.0, 5200.0, r), 0.0)
+    };
+    base - sunk + hills.max(0.0) * inland * rise
 }
 
-pub(super) fn surroundings(b: &mut Builder, _: &Site) {
+pub(super) fn surroundings(b: &mut Builder, site: &Site) {
+    let wide = site.race.is_none();
+    let rings = if wide { FAR } else { NEAR };
     let noise_tex = b.tex_id("noise");
     let mut user = [[0.0; 4]; 8];
     user[0][0] = 1e6;
@@ -95,7 +110,7 @@ pub(super) fn surroundings(b: &mut Builder, _: &Site) {
     for s in 0..SECTORS {
         let f = |i: usize, j: usize| {
             let a = (s * n + i) as f64 / SPOKES as f64 * TAU;
-            let r = RINGS[j];
+            let r = rings[j];
             let (x, z) = (cos(a) * r, -300.0 + sin(a) * r);
             // 바다 쪽 점은 해안선으로 끌어온다. 물가는 아래의 띠가 그린다
             let [u, v] = unwarp(x, z);
@@ -107,11 +122,11 @@ pub(super) fn surroundings(b: &mut Builder, _: &Site) {
             let low = if j == 0 || v > PROMENADE { 14.0 } else { 0.0 };
             [
                 x,
-                height(x, z, r) - if v > PROMENADE { 0.6 } else { low },
+                height(x, z, r, wide) - if v > PROMENADE { 0.6 } else { low },
                 z,
             ]
         };
-        grid(b, &f, n, RINGS.len() - 1);
+        grid(b, &f, n, rings.len() - 1);
     }
     // 도시 밖의 해안
     for side in [-1.0, 1.0] {
@@ -121,7 +136,7 @@ pub(super) fn surroundings(b: &mut Builder, _: &Site) {
                 let v = PROMENADE - 240.0 + (SHORE + 320.0 - PROMENADE) * j as f64 / 28.0;
                 let [x, z] = warp(u, v);
                 let r = (x * x + (z + 300.0) * (z + 300.0)).sqrt();
-                [x, height(x, z, r) + 0.25, z]
+                [x, height(x, z, r, wide) + 0.25, z]
             };
             grid(b, &f, 40, 28);
         }
