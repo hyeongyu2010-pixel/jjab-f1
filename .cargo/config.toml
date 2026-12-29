@@ -1,0 +1,4 @@
+# The released exe must start on a Windows PC without the Visual C++
+# redistributable: link the MSVC runtime statically (the engine's C follows).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -3,7 +3,7 @@ use super::tabs::{cell_label, percent, Col};
 use super::*;
 use crate::bindings::{Act, PadSource, GROUPS};
 use crate::input::{code_name, Devices, Press, PAD_B};
-use crate::settings::{Gfx, Pad, PRESETS};
+use crate::settings::{Gfx, Pad, PRESETS, RESOLUTIONS};
 use f1_core::vehicles::CARS;
 use f1_core::world::World;
 
@@ -325,6 +325,7 @@ impl Menu {
             ctx.actions.push(MenuAction::GraphicsChanged);
         }
         c.note(p, ctx.gpu_info);
+        self.resolution(g, p, ctx, c);
         let mut q = ctx
             .settings
             .gfx
@@ -336,9 +337,9 @@ impl Menu {
         let cw = (c.w - 28. * (n as f32 - 1.)) / n as f32;
         let (x, y) = (c.x, c.y);
         // A row with a drop-down is taller than one with sliders only.
-        const DROP: [bool; 16] = [
-            false, true, true, true, false, true, true, false, false, false, false, false, false,
-            false, false, false,
+        const DROP: [bool; 15] = [
+            true, true, true, false, true, true, false, false, false, false, false, false, false,
+            false, false,
         ];
         let row_h: Vec<f32> = DROP
             .chunks(n)
@@ -383,7 +384,6 @@ impl Menu {
                 i += 1;
             }};
         }
-        range!("g_scale", "렌더링 해상도", 0.5, 2., 0.05, q.scale, pc);
         choose!(
             "g_msaa",
             "계단 현상 제거",
@@ -453,13 +453,6 @@ impl Menu {
         c.y += row_h.iter().sum::<f32>();
         c.check(g, p, "g_bloom", "빛 번짐", &mut q.bloom);
         c.check(g, p, "g_rays", "태양 빛줄기", &mut q.rays);
-        c.check(
-            g,
-            p,
-            "g_auto",
-            "프레임이 낮으면 해상도 자동 조절",
-            &mut q.auto,
-        );
         let mut fps = ctx.settings.fps;
         if c.check(g, p, "g_fps", "초당 프레임 표시", &mut fps) {
             ctx.settings.fps = fps;
@@ -473,6 +466,33 @@ impl Menu {
             ctx.actions.push(MenuAction::GraphicsChanged);
         }
         first
+    }
+
+    /// The render resolution, apart from the presets, and what it comes to in
+    /// this window.
+    fn resolution(&mut self, g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx, c: &mut Col) {
+        let limit = match ctx.max_texture {
+            0 => 8192,
+            n => n,
+        };
+        let size = |lines| f1_render::internal_size(ctx.screen, lines, limit);
+        // Only what the graphics device can make at this window's shape.
+        let fits: Vec<(u32, &str)> = RESOLUTIONS
+            .into_iter()
+            .filter(|&(lines, _)| lines == 0 || size(lines)[1] == lines)
+            .collect();
+        let names: Vec<&str> = fits.iter().map(|r| r.1).collect();
+        let sel = fits.iter().position(|r| r.0 == ctx.settings.resolution);
+        let head = style(15., 400, INK);
+        p.text(head, c.x, c.y, Align::Left, "해상도");
+        c.y += head.height() + 6.;
+        if let Some(i) = c.seg(g, p, "gres", &names, sel, true) {
+            ctx.settings.resolution = fits[i].0;
+            ctx.dirty = true;
+            ctx.actions.push(MenuAction::GraphicsChanged);
+        }
+        let [w, h] = size(ctx.settings.resolution);
+        c.note(p, &format!("현재 {w}×{h}"));
     }
 
     fn keys(&mut self, g: &mut Gui, p: &mut Painter, ctx: &mut MenuCtx, c: &mut Col) -> Id {

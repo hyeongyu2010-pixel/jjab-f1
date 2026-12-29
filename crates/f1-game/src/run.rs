@@ -47,6 +47,7 @@ pub fn engine_test() -> std::process::ExitCode {
 
 /// `--auto <track> <vehicle> <mode> [--seconds N] [--capture-at T png]
 /// [--stats json] [--window] [--camera 0-5] [--size W H] [--quality key]
+/// [--res lines]
 /// [--ai N] [--split lr|tb] [--pilot 1-5] [--stats-frames N]
 /// [--laps N] [--script file]` (see `script.rs`). A track of `menu` stays on the main menu of the default track.
 pub fn auto(args: &[String]) -> Result<(), String> {
@@ -95,6 +96,7 @@ pub fn auto(args: &[String]) -> Result<(), String> {
                 height = number(value()?)?;
             }
             "--weather" => settings.weather = value()?.clone(),
+            "--res" => settings.resolution = number(value()?)?,
             "--quality" => settings.preset = Some(value()?.clone()),
             "--ai" => settings.n_ai = number(value()?)?,
             "--split" => {

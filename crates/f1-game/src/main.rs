@@ -33,7 +33,7 @@ fn main() -> std::process::ExitCode {
 }
 
 /// `--render-demo [--quality low|mid|high|ultra|extreme] [--split lr|tb]
-/// [--capture <w> <h> <png>] [--frames <n>] [--no-ui] [--plain] [--auto-res]
+/// [--capture <w> <h> <png>] [--frames <n>] [--no-ui] [--plain]
 /// [--effects]`
 #[cfg(any(windows, target_os = "macos"))]
 fn demo_options(args: &[String]) -> Result<f1_game::demo::DemoOptions, String> {
@@ -46,7 +46,6 @@ fn demo_options(args: &[String]) -> Result<f1_game::demo::DemoOptions, String> {
             "--render-demo" => {}
             "--no-ui" => options.ui = false,
             "--plain" => options.plain = true,
-            "--auto-res" => options.auto_resolution = true,
             "--effects" => options.effects = true,
             "--quality" => {
                 options.quality = Quality::by_key(value()?).ok_or("unknown quality")?;

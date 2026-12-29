@@ -111,6 +111,24 @@ pub struct Stats {
     pub triangles: u64,
     pub internal_size: [u32; 2],
     pub msaa: u32,
+    /// The device's largest 2D texture side.
+    pub max_texture: u32,
+}
+
+/// The size of the whole 3D picture for a target of `target` pixels: the
+/// target itself for `lines` 0, else `lines` high and as wide as the target's
+/// shape asks. Never larger than `limit` on a side.
+pub fn internal_size(target: [u32; 2], lines: u32, limit: u32) -> [u32; 2] {
+    let [w, h] = target.map(|v| f64::from(v.max(1)));
+    let mut size = match lines {
+        0 => [w, h],
+        _ => [f64::from(lines) * w / h, f64::from(lines)],
+    };
+    let over = size[0].max(size[1]) / f64::from(limit.max(2));
+    if over > 1. {
+        size = size.map(|v| v / over);
+    }
+    size.map(|v| (v.round() as u32).clamp(2, limit.max(2)))
 }
 
 /// GPU timestamps written between passes, for profiling. The device needs
@@ -163,11 +181,10 @@ pub struct Renderer {
     pub scene: bool,
     /// 2D drawing composited over the scene.
     pub canvas: Canvas2d,
-    /// Lower the internal resolution when frames are slow.
-    pub auto_resolution: bool,
+    /// Lines of the 3D picture, whatever the target's size; 0 renders at the
+    /// target's own pixels. The canvas is always drawn at the target's size.
+    pub resolution: u32,
     quality: Quality,
-    dynamic_scale: f32,
-    frame_window: (f32, u32),
     time: f32,
     stats: Stats,
     state: Option<render::State>,
@@ -201,10 +218,8 @@ impl Renderer {
             look: Look::default(),
             scene: true,
             canvas: Canvas2d::default(),
-            auto_resolution: false,
+            resolution: 0,
             quality,
-            dynamic_scale: 1.,
-            frame_window: (0., 0),
             time: 0.,
             stats: Stats::default(),
             state: None,
@@ -227,10 +242,6 @@ impl Renderer {
 
     pub fn set_quality(&mut self, quality: Quality) {
         self.quality = quality;
-    }
-
-    pub fn dynamic_scale(&self) -> f32 {
-        self.dynamic_scale
     }
 
     pub fn stats(&self) -> Stats {
@@ -432,31 +443,12 @@ impl Renderer {
         self.set_draws.push((set, views));
     }
 
-    /// `main.js`: every 1.2 s, trade resolution for frame rate.
-    fn adapt_resolution(&mut self, dt: f32) {
-        self.frame_window.0 += dt;
-        self.frame_window.1 += 1;
-        if self.frame_window.0 < 1.2 {
-            return;
-        }
-        let fps = self.frame_window.1 as f32 / self.frame_window.0;
-        self.frame_window = (0., 0);
-        if !self.auto_resolution {
-            self.dynamic_scale = 1.;
-        } else if fps < 52. && self.dynamic_scale > 0.55 {
-            self.dynamic_scale = (self.dynamic_scale - 0.08).max(0.55);
-        } else if fps > 58.5 && self.dynamic_scale < 1. {
-            self.dynamic_scale = (self.dynamic_scale + 0.03).min(1.);
-        }
-    }
-
     /// Record this frame into `target`. `dt` is the time since the last frame.
     pub fn render(&mut self, target: RenderTarget<'_>, dt: f32) -> Result<(), String> {
         if target.format == target.format.remove_srgb_suffix() {
             return Err(format!("target must be sRGB, got {:?}", target.format));
         }
         self.time += dt;
-        self.adapt_resolution(dt);
         render::render(self, target, dt)
     }
 }

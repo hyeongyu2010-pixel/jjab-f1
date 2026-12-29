@@ -50,6 +50,11 @@ fn texture(
         .create_view(&Default::default())
 }
 
+/// Where the composite goes before [`Post`] filters it to another size.
+pub(crate) fn scaled(gpu: &Gpu, size: [u32; 2], format: wgpu::TextureFormat) -> wgpu::TextureView {
+    texture(gpu, "scaled", size, format, 1)
+}
+
 /// Targets of one view. Split screen views share them.
 pub(crate) struct Targets {
     pub size: [u32; 2],
@@ -135,6 +140,7 @@ pub(crate) struct Post {
     ray: wgpu::RenderPipeline,
     out: wgpu::RenderPipeline,
     pub out_format: wgpu::TextureFormat,
+    resample: wgpu::RenderPipeline,
     resolve_single: wgpu::RenderPipeline,
     resolve_multi: wgpu::RenderPipeline,
 }
@@ -196,7 +202,10 @@ impl Post {
                 wgpu::TextureFormat::R32Float,
             )
         };
+        let resample = gpu.shader("resample", crate::shaders::RESAMPLE);
+        let resample = gpu.fullscreen_pipeline("resample", &resample, None, "vs", "fs", out_format);
         Self {
+            resample,
             down: make("fs_down", HDR),
             up: make("fs_up", HDR),
             ao: make("fs_ao", AO),
@@ -260,7 +269,8 @@ impl Post {
         fullscreen(encoder, &t.resolved_depth, pipeline, &bind, None);
     }
 
-    /// Run all passes and composite into `output` within `viewport`.
+    /// Run all passes and composite into `output` within `viewport`, through
+    /// `scaled` when the internal size differs from it.
     #[allow(clippy::too_many_arguments)]
     pub fn run(
         &self,
@@ -272,6 +282,7 @@ impl Post {
         rays: bool,
         output: &wgpu::TextureView,
         viewport: [u32; 4],
+        scaled: Option<&wgpu::TextureView>,
         marks: &mut Option<crate::Marks>,
     ) {
         let white = &gpu.white;
@@ -345,8 +356,29 @@ impl Post {
         let ray = t.ray.as_ref().unwrap_or(white);
         let bloom = bloom.unwrap_or(&gpu.black);
         let bind = self.bind(gpu, uniform, &none, [&t.color, bloom, depth, ao, ray]);
-        fullscreen(encoder, output, &self.out, &bind, Some(viewport));
+        let Some(scaled) = scaled else {
+            fullscreen(encoder, output, &self.out, &bind, Some(viewport));
+            mark(encoder, "composite");
+            return;
+        };
+        fullscreen(encoder, scaled, &self.out, &bind, None);
         mark(encoder, "composite");
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("resample"),
+            layout: &self.resample.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(scaled),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&gpu.linear_clamp),
+                },
+            ],
+        });
+        fullscreen(encoder, output, &self.resample, &bind, Some(viewport));
+        mark(encoder, "resample");
     }
 }
 

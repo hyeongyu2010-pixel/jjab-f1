@@ -3,8 +3,6 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quality {
     pub name: &'static str,
-    /// Internal resolution relative to the engine frame.
-    pub scale: f32,
     /// MSAA samples of the HDR target; 0 uses FXAA instead.
     pub msaa: u32,
     /// Shadow cascades, 1..=4.
@@ -30,12 +28,11 @@ pub struct Quality {
 }
 
 macro_rules! preset {
-    ($name:literal, $scale:expr, $msaa:expr, $casc:expr, $shadow:expr, $far:expr, $ao:expr, $blur:expr,
+    ($name:literal, $msaa:expr, $casc:expr, $shadow:expr, $far:expr, $ao:expr, $blur:expr,
      $refl:expr, $grass:expr, $trees:expr, $near:expr, $crowd:expr, $draw:expr, $rays:expr, $aniso:expr,
      $parts:expr, $detail:expr, $npc:expr) => {
         Quality {
             name: $name,
-            scale: $scale,
             msaa: $msaa,
             cascades: $casc,
             shadow_size: $shadow,
@@ -60,11 +57,11 @@ macro_rules! preset {
 
 #[rustfmt::skip]
 impl Quality {
-    pub const LOW: Self = preset!("낮음", 0.8, 0, 1, 1024, 90., 0, 0.0, 0, 0.0, 0.45, 40., 0.15, 0.6, false, 4, 0.4, 0, 3);
-    pub const MID: Self = preset!("중간", 1.0, 2, 2, 1024, 160., 0, 0.5, 0, 0.25, 0.7, 80., 0.4, 0.8, false, 8, 0.7, 1, 6);
-    pub const HIGH: Self = preset!("높음", 1.0, 4, 3, 2048, 260., 1, 0.7, 1, 0.5, 1.0, 130., 0.7, 1.0, true, 16, 1.0, 1, 10);
-    pub const ULTRA: Self = preset!("울트라", 1.25, 4, 3, 4096, 380., 2, 0.8, 2, 0.8, 1.0, 230., 1.0, 1.0, true, 16, 1.3, 2, 16);
-    pub const EXTREME: Self = preset!("익스트림", 1.5, 8, 4, 4096, 620., 3, 0.8, 3, 1.5, 1.25, 420., 1.4, 1.3, true, 16, 1.6, 2, 22);
+    pub const LOW: Self = preset!("낮음", 0, 1, 1024, 90., 0, 0.0, 0, 0.0, 0.45, 40., 0.15, 0.6, false, 4, 0.4, 0, 3);
+    pub const MID: Self = preset!("중간", 2, 2, 1024, 160., 0, 0.5, 0, 0.25, 0.7, 80., 0.4, 0.8, false, 8, 0.7, 1, 6);
+    pub const HIGH: Self = preset!("높음", 4, 3, 2048, 260., 1, 0.7, 1, 0.5, 1.0, 130., 0.7, 1.0, true, 16, 1.0, 1, 10);
+    pub const ULTRA: Self = preset!("울트라", 4, 3, 4096, 380., 2, 0.8, 2, 0.8, 1.0, 230., 1.0, 1.0, true, 16, 1.3, 2, 16);
+    pub const EXTREME: Self = preset!("익스트림", 8, 4, 4096, 620., 3, 0.8, 3, 1.5, 1.25, 420., 1.4, 1.3, true, 16, 1.6, 2, 22);
     pub const PRESETS: [(&'static str, Self); 5] = [
         ("low", Self::LOW),
         ("mid", Self::MID),

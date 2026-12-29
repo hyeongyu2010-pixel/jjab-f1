@@ -58,6 +58,9 @@ pub struct FrameInfo<'a> {
     /// Graphics card, size and frame rate, for the graphics dialog.
     pub gpu_info: &'a str,
     pub fps: f32,
+    /// The window in pixels and the graphics device's largest texture side.
+    pub screen: [u32; 2],
+    pub max_texture: u32,
 }
 
 /// A request to the game during a race.
@@ -467,6 +470,8 @@ impl Ui {
                     track: $track,
                     lan: self.lan.as_mut(),
                     gpu_info: info.gpu_info,
+                    screen: info.screen,
+                    max_texture: info.max_texture,
                     pads: &pads,
                     weather_ready: self.weather_ready,
                     actions: Vec::new(),

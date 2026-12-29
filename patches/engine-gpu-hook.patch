@@ -1113,7 +1113,7 @@ index c7e5e7b..cf1655a 100644
 +    }
 +}
 diff --git a/crates/engine/src/windows_render.rs b/crates/engine/src/windows_render.rs
-index 3a15435..8d734d1 100644
+index 3a15435..2deac99 100644
 --- a/crates/engine/src/windows_render.rs
 +++ b/crates/engine/src/windows_render.rs
 @@ -32,10 +32,12 @@ impl Renderer {
@@ -1132,7 +1132,24 @@ index 3a15435..8d734d1 100644
          };
          let mut rgba = Vec::new();
          if gpu.is_none() {
-@@ -443,6 +445,12 @@ unsafe extern "C" fn engine_windows_renderer_draw_at_resolution(
+@@ -81,7 +83,15 @@ impl Renderer {
+         frame_index: u64,
+     ) -> Result<(), String> {
+         let fit = requested != [0, 0];
+-        let render = if fit { requested } else { self.initial_extent };
++        // A window that asks for no size is drawn at its own pixels, so the
++        // picture follows resizing and full screen.
++        let render = if fit {
++            requested
++        } else if self.gpu.is_some() && !client.contains(&0) {
++            client
++        } else {
++            self.initial_extent
++        };
+         let [width, height] = render;
+         let render_len = rgba_len(width, height)?;
+         let overlay = if frame.rgba.is_null() {
+@@ -443,6 +453,12 @@ unsafe extern "C" fn engine_windows_renderer_draw_at_resolution(
      }
  }
  
@@ -1161,10 +1178,23 @@ index d7f1d3c..697abd6 100644
  /* Opt-in physical input. Key codes are USB HID keyboard-page usages.
     For pad events the device ID is in bits 8..15 (2 through 5).
 diff --git a/platform/macos/engine_host.m b/platform/macos/engine_host.m
-index d148eae..a299f68 100644
+index d148eae..1e1a830 100644
 --- a/platform/macos/engine_host.m
 +++ b/platform/macos/engine_host.m
-@@ -85,6 +85,16 @@ static uint32_t ui_extent(NSSize size) {
+@@ -75,16 +75,24 @@ static void record_frame(EngineStats *stats, EngineSample *sample, MacTiming *cp
+     sample_memory(stats, sample);
+ }
+ 
+-// Use window points for consistent layout across Retina and 1x displays.
+-// Cap both axes together to limit allocation while preserving aspect ratio.
++// The UI is laid out for the pixels it is drawn to.
+ static uint32_t ui_extent(NSSize size) {
+     if (size.width < 1 || size.height < 1) return 0;
+-    double scale = fmin(1, fmin(2560 / size.width, 1440 / size.height));
+-    uint32_t w = MAX(1, lround(size.width * scale));
+-    uint32_t h = MAX(1, lround(size.height * scale));
++    uint32_t w = MAX(1, MIN(0xffff, lround(size.width)));
++    uint32_t h = MAX(1, MIN(0xffff, lround(size.height)));
      return w | (h << 16);
  }
  
@@ -1181,7 +1211,7 @@ index d148eae..a299f68 100644
  static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options, EngineStats *stats,
                               MacRenderer *renderer, MacTiming *cpu, MacClock clock,
                               NSString *png, NSString *pfm) {
-@@ -109,13 +119,18 @@ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options,
+@@ -109,13 +117,18 @@ static int32_t run_offscreen(const EngineApp *app, const EngineOptions *options,
                                           initial ? 1 : 0, 1, &frame);
              uint64_t updateNS = sample ? mac_now_ns(clock) - start : 0;
              if (result <= 0) return result;
@@ -1202,7 +1232,16 @@ index d148eae..a299f68 100644
              }
              if (app->mix) {
                  uint32_t frames = OffscreenAudioFrames;
-@@ -462,7 +477,23 @@ static int keypad_action(unsigned short code) {
+@@ -419,7 +432,7 @@ static int keypad_action(unsigned short code) {
+ 
+ - (void)sendExtent {
+     NSSize size = _view.renderSize;
+-    uint32_t extent = ui_extent(size.width ? size : _view.bounds.size);
++    uint32_t extent = ui_extent(size.width ? size : [_view convertSizeToBacking:_view.bounds.size]);
+     if (extent && extent != _uiExtent &&
+         [self pushAction:ENGINE_UI_RESIZE pressed:extent time:mac_now_ns(_clock)]) {
+         _uiExtent = extent;
+@@ -462,7 +475,23 @@ static int keypad_action(unsigned short code) {
      [self pushAction:ENGINE_UI_LOOK pressed:(uint16_t)x | ((uint32_t)(uint16_t)y << 16) time:mac_now_ns(_clock)];
  }
  
@@ -1226,7 +1265,7 @@ index d148eae..a299f68 100644
      if ((_options->keypad & ENGINE_KEYPAD_PHYSICAL) && !_suspended && event.window == _window &&
          _window.isKeyWindow) {
          NSEventType type = event.type;
-@@ -878,6 +909,7 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+@@ -878,6 +907,7 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
          if (!_suspended && !_quitRequested) [_audio mixSilentlyThrough:wall];
          uint64_t waitNS = 0;
          id<CAMetalDrawable> drawable = nil;
@@ -1234,7 +1273,7 @@ index d148eae..a299f68 100644
          if (!_suspended && !_quitRequested) {
              uint64_t waitStart = mac_now_ns(_clock);
              BOOL ready = [_renderer readyWaiting:NO options:_options];
-@@ -891,11 +923,15 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+@@ -891,11 +921,15 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
                  NSSize size = [_view convertSizeToBacking:_view.bounds.size];
                  if (size.width >= 1 && size.height >= 1 && size.width <= 16384 && size.height <= 16384) {
                      CGSize pixelSize = CGSizeMake(round(size.width), round(size.height));
@@ -1255,7 +1294,7 @@ index d148eae..a299f68 100644
                  }
              }
          }
-@@ -907,11 +943,12 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+@@ -907,11 +941,12 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
          [self updatePointerCapture];
          uint32_t count = _eventCount;
          _eventCount = 0;
@@ -1270,7 +1309,7 @@ index d148eae..a299f68 100644
          cursorUpdateView = previousCursorView;
          uint64_t updateNS = sample ? mac_now_ns(_clock) - start : 0;
          if (result <= 0 || _quitRequested) {
-@@ -926,9 +963,17 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+@@ -926,9 +961,17 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
                  return;
              }
          }
@@ -1290,7 +1329,7 @@ index d148eae..a299f68 100644
                                width:renderSize.width ? (NSUInteger)renderSize.width : drawable.texture.width
                               height:renderSize.height ? (NSUInteger)renderSize.height : drawable.texture.height
                          keepCapture:_hasCapture
-@@ -996,7 +1041,7 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
+@@ -996,7 +1039,7 @@ static BOOL physical_modifier_down(uint8_t usage, NSEventModifierFlags flags) {
      if (_options->ui) {
          _window.acceptsMouseMovedEvents = YES;
          mask |= NSEventMaskMouseMoved | NSEventMaskLeftMouseDown | NSEventMaskLeftMouseDragged |
@@ -1299,7 +1338,7 @@ index d148eae..a299f68 100644
          [_view addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
              options:NSTrackingMouseEnteredAndExited | NSTrackingInVisibleRect | NSTrackingActiveInKeyWindow
              owner:self userInfo:nil]];
-@@ -1169,8 +1214,11 @@ int32_t engine_host_run_with_resolution(const EngineApp *app, const EngineOption
+@@ -1169,8 +1212,11 @@ int32_t engine_host_run_with_resolution(const EngineApp *app, const EngineOption
          if (!result && (png || pfm)) {
              if (options->offscreen == 1 && options->capture_frame_plus_one) {
                  if (stats->frames < options->capture_frame_plus_one) result = HostCaptureError;
@@ -1312,7 +1351,7 @@ index d148eae..a299f68 100644
          mac_timing_percentiles(&gpu, &stats->gpu_p95_ns, &stats->gpu_p99_ns);
          stats->gpu_bytes = renderer.peakGPUBytes;
 diff --git a/platform/windows/engine_host.c b/platform/windows/engine_host.c
-index 927848d..5f7ab17 100644
+index 927848d..3366ace 100644
 --- a/platform/windows/engine_host.c
 +++ b/platform/windows/engine_host.c
 @@ -179,7 +179,7 @@ static BOOL queue(WindowsHost *host, uint32_t action, uint32_t value, uint64_t t
@@ -1324,7 +1363,25 @@ index 927848d..5f7ab17 100644
              int32_t x = signed_motion(last->pressed) + signed_motion(value);
              int32_t y = signed_motion(last->pressed >> 16) + signed_motion(value >> 16);
              *last = (EngineEvent){time, action, signed_axis(x) | ((uint32_t)signed_axis(y) << 16)};
-@@ -710,6 +710,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
+@@ -218,14 +218,9 @@ static uint64_t message_time(void) {
+ }
+ 
+ static uint32_t packed_extent(uint32_t width, uint32_t height) {
+-    if (width > 2560) {
+-        height = (uint32_t)((uint64_t)height * 2560 / width);
+-        width = 2560;
+-    }
+-    if (height > 1440) {
+-        width = (uint32_t)((uint64_t)width * 1440 / height);
+-        height = 1440;
+-    }
++    // The UI is laid out for the pixels it is drawn to.
++    if (width > 0xffff) width = 0xffff;
++    if (height > 0xffff) height = 0xffff;
+     return (width ? width : 1) | ((height ? height : 1) << 16);
+ }
+ 
+@@ -710,6 +705,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
              return 0;
          }
          break;
@@ -1341,7 +1398,7 @@ index 927848d..5f7ab17 100644
      case WM_MOUSELEAVE:
          if (!host->mouse_down) cancel_mouse(host);
          else host->mouse_inside = FALSE;
-@@ -857,6 +867,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+@@ -857,6 +862,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
              continue;
          }
          if (present && !host->background) poll_controller(host);
@@ -1349,7 +1406,7 @@ index 927848d..5f7ab17 100644
          if (present || host->event_count) {
              if (present)
                  engine_windows_renderer_timing(renderer, options->samples, stats->profile_count, NULL);
-@@ -883,6 +894,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+@@ -883,6 +889,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
                      break;
                  }
                  record_frame(host, sample, start, update, windows_now_ns());
@@ -1357,7 +1414,7 @@ index 927848d..5f7ab17 100644
                  if (options->capture_path && options->capture_frame_plus_one == stats->frames &&
                      engine_windows_renderer_capture(renderer, options->capture_path) < 0) {
                      status = HOST_CAPTURE;
-@@ -893,7 +905,10 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+@@ -893,7 +900,10 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
          if (present) {
              // Keep the QPC cadence through short wakeup delays. After a missed
              // frame's worth of time, resume from now instead of catching up.

@@ -8,6 +8,7 @@ pub const DOME: &str = include_str!("shaders/dome.wgsl");
 pub const PMREM: &str = include_str!("shaders/pmrem.wgsl");
 pub const POST: &str = include_str!("shaders/post.wgsl");
 pub const RESOLVE_DEPTH: &str = include_str!("shaders/resolve_depth.wgsl");
+pub const RESAMPLE: &str = include_str!("shaders/resample.wgsl");
 
 const VERTEX_HOOK: &str = "fn vertex_hook(v: ptr<function, VertexData>, inst: InstanceData) {}\n";
 const SURFACE_HOOK: &str = "fn surface_hook(s: ptr<function, Surface>, i: VsOut) {}\n";
@@ -105,6 +106,7 @@ mod tests {
         validate(&[GLOBALS, CUBE_UV, DOME, PMREM].concat());
         validate(POST);
         validate(RESOLVE_DEPTH);
+        validate(RESAMPLE);
         for hooks in [crate::fx::PARTICLE_HOOKS, crate::fx::LINE_HOOKS] {
             validate(&mesh_module(hooks, false, false));
         }

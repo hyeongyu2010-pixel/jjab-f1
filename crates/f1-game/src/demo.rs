@@ -30,7 +30,6 @@ pub struct DemoOptions {
     pub ui: bool,
     /// Only the objects of the three.js comparison page.
     pub plain: bool,
-    pub auto_resolution: bool,
     /// Depth of field and a fast orbit for motion blur.
     pub effects: bool,
 }
@@ -44,7 +43,6 @@ impl Default for DemoOptions {
             frames: 0,
             ui: true,
             plain: false,
-            auto_resolution: false,
             effects: false,
         }
     }
@@ -120,7 +118,6 @@ impl Demo {
             sun: [34., 140.],
             ..Default::default()
         };
-        r.auto_resolution = options.auto_resolution;
         let mut fixed = Vec::new();
 
         let grass = r.add_texture(texture(256, true, |x, y| {
@@ -355,7 +352,7 @@ impl Demo {
     fn hud(&self, r: &mut Renderer) {
         let [w, h] = self.info.borrow().size;
         let width = w as f32 * 720. / h.max(1) as f32;
-        let (stats, quality, scale) = (r.stats(), r.quality(), r.dynamic_scale());
+        let (stats, quality) = (r.stats(), r.quality());
         let c = &mut r.canvas;
         let white = Color::hex(0xfff5df);
         c.round_rect(
@@ -393,12 +390,11 @@ impl Demo {
             Color::hex(0xffc57b),
         );
         let line = format!(
-            "{}  {}×{}  MSAA {}  배율 {:.2}  드로우 {}  삼각형 {}",
+            "{}  {}×{}  MSAA {}  드로우 {}  삼각형 {}",
             quality.name,
             stats.internal_size[0],
             stats.internal_size[1],
             stats.msaa,
-            scale,
             stats.draw_calls,
             stats.triangles
         );

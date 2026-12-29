@@ -88,7 +88,6 @@ pub struct Assist {
 /// The graphics dialog. Starts from a preset.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Gfx {
-    pub scale: f64,
     pub msaa: u32,
     pub shadow: u32,
     pub casc: u32,
@@ -107,7 +106,6 @@ pub struct Gfx {
     pub parts: f64,
     pub bloom: bool,
     pub rays: bool,
-    pub auto: bool,
 }
 
 pub const PRESETS: [&str; 5] = ["low", "mid", "high", "ultra", "extreme"];
@@ -119,7 +117,6 @@ impl Gfx {
         // `main.js:25`
         let (car, car_lod) = [(0.55, 12.), (1., 45.), (1.2, 70.), (1.5, 110.), (1.8, 180.)][i];
         Gfx {
-            scale: f64::from(q.scale),
             msaa: q.msaa,
             shadow: q.shadow_size,
             casc: q.cascades,
@@ -137,14 +134,12 @@ impl Gfx {
             parts: f64::from(q.particles),
             bloom: q.bloom,
             rays: q.rays,
-            auto: i < 3,
         }
     }
 
     /// The renderer's settings, over the preset `key`.
     pub fn quality(&self, key: &str) -> Quality {
         let mut q = Quality::by_key(key).unwrap_or(Quality::HIGH);
-        q.scale = self.scale as f32;
         q.msaa = self.msaa;
         q.shadow_size = self.shadow;
         q.cascades = self.casc;
@@ -226,6 +221,8 @@ pub struct Settings {
     pub vol: f64,
     pub snd: bool,
     pub preset: Option<String>,
+    /// Lines of the 3D picture, one of [`RESOLUTIONS`]; 0 follows the window.
+    pub resolution: u32,
     /// Set when a value of the graphics dialog was changed by hand.
     pub gfx: Option<Gfx>,
     pub fps: bool,
@@ -245,6 +242,16 @@ pub struct Settings {
     /// Weather of the off-road maps, a key of [`WEATHER`].
     pub weather: String,
 }
+
+/// Render resolution choices: lines and name.
+pub const RESOLUTIONS: [(u32, &str); 6] = [
+    (0, "창 크기에 맞춤"),
+    (720, "1280×720"),
+    (900, "1600×900"),
+    (1080, "1920×1080"),
+    (1440, "2560×1440"),
+    (2160, "3840×2160"),
+];
 
 /// Weather keys and their names.
 pub const WEATHER: [(&str, &str); 7] = [
@@ -325,6 +332,7 @@ impl Default for Settings {
             vol: 0.7,
             snd: true,
             preset: None,
+            resolution: 0,
             gfx: None,
             fps: false,
             keys: bindings::Saved::default(),
@@ -508,6 +516,18 @@ mod tests {
         );
         assert!(s.pit_message && s.warmup_lap && s.tyre_sim);
         assert_eq!(Settings::from_slice(b"nope"), Settings::default());
+    }
+
+    #[test]
+    fn old_graphics_settings_load() {
+        let s = Settings::from_slice(br#"{"preset":"mid"}"#);
+        assert_eq!(s.resolution, 0);
+        let mut old = serde_json::to_value(Gfx::preset("low")).expect("json");
+        old["scale"] = 0.8.into();
+        old["auto"] = true.into();
+        let data = serde_json::json!({ "gfx": old, "resolution": 1440 });
+        let s = Settings::from_slice(data.to_string().as_bytes());
+        assert_eq!((s.gfx, s.resolution), (Some(Gfx::preset("low")), 1440));
     }
 
     #[test]
