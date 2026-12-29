@@ -771,7 +771,8 @@ impl Car {
                     vs,
                     av,
                     loose && of == 0.0,
-                    !cheat && !self.god,
+                    // 로프에 끌려가는 차의 타이어는 닳지 않는다
+                    !cheat && !self.god && self.rope.is_none(),
                     dt,
                 );
             } else {

@@ -10,7 +10,7 @@ use f1_core::terrain::Terrain;
 use f1_core::track::Track;
 use f1_core::track_data::all_raw;
 use f1_core::tyre::{temp_grip, wear_grip, OPT_TEMP};
-use f1_core::vehicles::TyreId;
+use f1_core::vehicles::{TyreId, VehicleId};
 use f1_core::world::{EventKind, Phase, Rng, World, WorldOptions};
 
 const DT: f64 = 1.0 / 60.0;
@@ -341,4 +341,36 @@ fn compounds_differ_in_pace_and_wear() {
     assert!(soft.1 > medium.1 && medium.1 > hard.1);
     let gain = (medium.0 - soft.0) / medium.0;
     assert!((0.007..0.018).contains(&gain), "soft gain {gain}");
+}
+
+/// 로프에 끌려가는 차(잠긴 바퀴)는 타이어가 닳지 않는다.
+#[test]
+fn a_dragged_car_keeps_its_tyres() {
+    let mut options = sim(3, 1, false);
+    options.car = VehicleId::Hook;
+    let mut w = world("monza", options, 1);
+    let me = w.players[0].me;
+    let mi = w.index_of(me).unwrap();
+    let v = 1 - mi;
+    w.entries[v].driver = None;
+    w.cars[v].driver = f1_core::physics::DriverKind::None;
+    for _ in 0..500 {
+        w.update(1.0 / 60.0);
+    }
+    let t = w.track.clone();
+    let i = t.idx(t.n as i64 - (600.0 / t.ds) as i64) as f64;
+    w.cars[mi].place(&*t, i, 0.0, 0.0);
+    w.cars[v].place(&*t, i - 20.0 / t.ds, 0.5, 0.0);
+    w.skill();
+    let start = w.cars[v].p;
+    for _ in 0..1500 {
+        w.players[0].input.thr = 1.0;
+        w.update(1.0 / 60.0);
+        w.take_events();
+    }
+    let c = &w.cars[v];
+    assert!(c.rope.is_some());
+    assert!((c.p[0] - start[0]).hypot(c.p[2] - start[2]) > 200.0);
+    // 줄이 걸리기 전의 아주 작은 값만 남는다
+    assert!(c.wh.iter().all(|x| x.wear < 1e-6));
 }
