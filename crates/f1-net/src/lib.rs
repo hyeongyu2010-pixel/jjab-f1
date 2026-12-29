@@ -391,6 +391,11 @@ impl Net {
         self.publish_profile();
     }
 
+    /// Hosting, joining or in a room.
+    pub fn active(&self) -> bool {
+        !matches!(self.role, Role::Idle)
+    }
+
     /// This player's number, once in a room.
     pub fn me(&self) -> Option<u32> {
         match &self.role {

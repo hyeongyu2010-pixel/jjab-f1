@@ -239,6 +239,12 @@ impl Link {
         self.script.is_some()
     }
 
+    /// Hosting, joining or in a room (or a scripted run, which has no one to
+    /// give it the focus).
+    pub fn live(&self) -> bool {
+        self.scripted() || self.net.borrow().active()
+    }
+
     pub fn host(&self) -> bool {
         self.net.borrow().me() == Some(HOST)
     }

@@ -90,7 +90,7 @@ index 0000000..82b7e59
 +    CURRENT.with_borrow(Clone::clone)
 +}
 diff --git a/crates/engine/src/host.rs b/crates/engine/src/host.rs
-index 6c8d7d2..a6c0b79 100644
+index 6c8d7d2..89735ce 100644
 --- a/crates/engine/src/host.rs
 +++ b/crates/engine/src/host.rs
 @@ -368,6 +368,11 @@ pub enum UiInput {
@@ -116,7 +116,19 @@ index 6c8d7d2..a6c0b79 100644
              _ => return None,
          })
      }
-@@ -488,6 +497,11 @@ pub trait Application {
+@@ -480,6 +489,11 @@ pub trait Application {
+     fn pointer_captured(&self) -> bool {
+         true
+     }
++    /// Go on updating and mixing while the window has no focus, is covered,
++    /// minimized or being moved; only drawing stops. Windows only so far.
++    fn keeps_running(&self) -> bool {
++        false
++    }
+     /// Set the internal render extent of a live macOS, Windows or browser game.
+     /// `None` keeps the host default. Supported sizes are 960×540, 1280×720,
+     /// 1920×1080, 2560×1440, and 3840×2160. The host fits the image to the
+@@ -488,6 +502,11 @@ pub trait Application {
          None
      }
      fn picture(&self) -> Picture<'_>;
@@ -128,7 +140,7 @@ index 6c8d7d2..a6c0b79 100644
  }
  /// Native display policy. EDR is selected on a capable Mac display. Switch
  /// uses the same linear lighting and tone maps it to an SDR display.
-@@ -651,6 +665,10 @@ mod native {
+@@ -651,6 +670,10 @@ mod native {
      mod windows_render {
          include!("windows_render.rs");
      }
@@ -139,7 +151,25 @@ index 6c8d7d2..a6c0b79 100644
      use audio::AudioRenderer;
      use core::{
          ffi::{c_char, c_void},
-@@ -963,6 +981,10 @@ mod native {
+@@ -768,6 +791,8 @@ mod native {
+         fn engine_host_set_pointer_captured(captured: u32);
+         #[cfg(any(target_os = "macos", windows, target_family = "wasm"))]
+         fn engine_host_set_render_resolution(width: u32, height: u32);
++        #[cfg(windows)]
++        fn engine_host_set_keep_running(keep: u32);
+ 
+         #[cfg(not(target_os = "macos"))]
+         fn engine_host_run(
+@@ -819,6 +844,8 @@ mod native {
+         unsafe {
+             engine_host_set_cursor(app.cursor() as u32);
+             engine_host_set_pointer_captured(u32::from(app.pointer_captured()));
++            #[cfg(windows)]
++            engine_host_set_keep_running(u32::from(app.keeps_running()));
+             let (width, height) = app.render_resolution().unwrap_or_default();
+             engine_host_set_render_resolution(width, height);
+         }
+@@ -963,6 +990,10 @@ mod native {
          };
          #[cfg(windows)]
          crate::windows_gpu::reset_backend();
@@ -150,7 +180,7 @@ index 6c8d7d2..a6c0b79 100644
          #[cfg(not(target_os = "macos"))]
          // SAFETY: two disjoint, uniquely borrowed contexts remain alive across all callbacks.
          let result = unsafe { engine_host_run(&app, &raw, &mut stats) };
-@@ -976,6 +998,8 @@ mod native {
+@@ -976,6 +1007,8 @@ mod native {
              // SAFETY: two disjoint, uniquely borrowed contexts remain alive across all callbacks.
              unsafe { engine_host_run_with_resolution(&app, &raw, &mut stats, width, height) }
          };
@@ -347,7 +377,7 @@ index 0000000..90b5b84
 +    }
 +}
 diff --git a/crates/engine/src/runtime.rs b/crates/engine/src/runtime.rs
-index 56d801c..00c3fc6 100644
+index 56d801c..0c43ee8 100644
 --- a/crates/engine/src/runtime.rs
 +++ b/crates/engine/src/runtime.rs
 @@ -72,6 +72,11 @@ pub trait Game {
@@ -362,7 +392,24 @@ index 56d801c..00c3fc6 100644
      /// Return the cursor to display in the game window on Windows and macOS.
      fn cursor(&self) -> Cursor {
          Cursor::Arrow
-@@ -492,6 +497,10 @@ impl<G: Game> Application for Runtime<G> {
+@@ -81,6 +86,10 @@ pub trait Game {
+     fn pointer_captured(&self) -> bool {
+         true
+     }
++    /// See `Application::keeps_running`.
++    fn keeps_running(&self) -> bool {
++        false
++    }
+     /// Set a live macOS or Windows game's internal render extent. Supported
+     /// sizes are documented on `Application::render_resolution`.
+     fn render_resolution(&self) -> Option<(u32, u32)> {
+@@ -489,9 +498,16 @@ impl<G: Game> Application for Runtime<G> {
+     fn pointer_captured(&self) -> bool {
+         self.game.pointer_captured()
+     }
++    fn keeps_running(&self) -> bool {
++        self.game.keeps_running()
++    }
      fn render_resolution(&self) -> Option<(u32, u32)> {
          self.game.render_resolution()
      }
@@ -1163,7 +1210,7 @@ index 3a15435..2deac99 100644
  unsafe extern "C" fn engine_windows_renderer_timing(
      renderer: *mut c_void,
 diff --git a/include/engine_host.h b/include/engine_host.h
-index d7f1d3c..697abd6 100644
+index d7f1d3c..27b8071 100644
 --- a/include/engine_host.h
 +++ b/include/engine_host.h
 @@ -25,7 +25,9 @@ enum EngineUiEvent {
@@ -1177,6 +1224,19 @@ index d7f1d3c..697abd6 100644
  };
  /* Opt-in physical input. Key codes are USB HID keyboard-page usages.
     For pad events the device ID is in bits 8..15 (2 through 5).
+@@ -136,6 +138,12 @@ enum EngineCursor {
+ void engine_host_set_cursor(uint32_t cursor);
+ /* Set the mouse-look capture preference during the main-thread update callback. */
+ void engine_host_set_pointer_captured(uint32_t captured);
++#if defined(_WIN32)
++/* Ask, during the main-thread update callback, to go on updating and mixing at
++   the normal rate while the window has no focus, is covered, minimized or being
++   moved: for games with other players. Only drawing may be skipped. */
++void engine_host_set_keep_running(uint32_t keep);
++#endif
+ /* Set a fixed internal render extent for the live desktop window, or 0,0 for
+    the host default. Requests are accepted during the update callback only. */
+ void engine_host_set_render_resolution(uint32_t width, uint32_t height);
 diff --git a/platform/macos/engine_host.m b/platform/macos/engine_host.m
 index d148eae..1e1a830 100644
 --- a/platform/macos/engine_host.m
@@ -1351,10 +1411,41 @@ index d148eae..1e1a830 100644
          mac_timing_percentiles(&gpu, &stats->gpu_p95_ns, &stats->gpu_p99_ns);
          stats->gpu_bytes = renderer.peakGPUBytes;
 diff --git a/platform/windows/engine_host.c b/platform/windows/engine_host.c
-index 927848d..3366ace 100644
+index 927848d..0e095a1 100644
 --- a/platform/windows/engine_host.c
 +++ b/platform/windows/engine_host.c
-@@ -179,7 +179,7 @@ static BOOL queue(WindowsHost *host, uint32_t action, uint32_t value, uint64_t t
+@@ -38,6 +38,10 @@ typedef struct WindowsHost {
+         int16_t axes[ENGINE_PAD_AXIS_COUNT];
+     } pads[ENGINE_PHYSICAL_PAD_COUNT];
+     BOOL active, minimized, sleeping, suspended, closing, raw_mouse, background;
++    /* The game asked to go on without focus; whether the runtime was told to
++       suspend; inside Windows' own loop for a move, resize or menu. */
++    BOOL keep_running, paused, modal;
++    const EngineApp *modal_app;
+     BOOL looking, pointer_released, mouse_down, mouse_inside;
+     BOOL fullscreen, fullscreen_transition;
+     uint8_t fullscreen_enter;
+@@ -75,6 +79,10 @@ void engine_host_set_cursor(uint32_t cursor) {
+     if (!host->suspended && pointer_over_client(host)) apply_cursor(host);
+ }
+ 
++void engine_host_set_keep_running(uint32_t keep) {
++    if (updating_host) updating_host->keep_running = keep != 0;
++}
++
+ void engine_host_set_pointer_captured(uint32_t captured) {
+     if (updating_host) updating_host->pointer_released = !captured;
+ }
+@@ -98,7 +106,7 @@ static int32_t update_interactive(WindowsHost *host, const EngineApp *app,
+     host->event_count = 0;
+     if (result > 0 && (render_width != host->render_width || render_height != host->render_height))
+         send_extent(host);
+-    BOOL capture = host->raw_mouse && !host->suspended && !host->pointer_released;
++    BOOL capture = host->raw_mouse && !host->suspended && !host->pointer_released && !host->modal;
+     if (result > 0 && host->looking != capture) mouse_look(host, capture);
+     return result;
+ }
+@@ -179,7 +187,7 @@ static BOOL queue(WindowsHost *host, uint32_t action, uint32_t value, uint64_t t
              *last = (EngineEvent){time, action, value};
              return TRUE;
          }
@@ -1363,7 +1454,7 @@ index 927848d..3366ace 100644
              int32_t x = signed_motion(last->pressed) + signed_motion(value);
              int32_t y = signed_motion(last->pressed >> 16) + signed_motion(value >> 16);
              *last = (EngineEvent){time, action, signed_axis(x) | ((uint32_t)signed_axis(y) << 16)};
-@@ -218,14 +218,9 @@ static uint64_t message_time(void) {
+@@ -218,14 +226,9 @@ static uint64_t message_time(void) {
  }
  
  static uint32_t packed_extent(uint32_t width, uint32_t height) {
@@ -1381,7 +1472,48 @@ index 927848d..3366ace 100644
      return (width ? width : 1) | ((height ? height : 1) << 16);
  }
  
-@@ -710,6 +705,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
+@@ -316,6 +319,12 @@ static void suspend(WindowsHost *host) {
+         cancel_mouse(host);
+     }
+     queue(host, suspended ? ENGINE_SUSPEND : ENGINE_RESUME, 1, now);
++    host->paused = suspended;
++    /* A game that keeps running drops its input above but plays on. */
++    if (suspended && host->keep_running && !host->sleeping) {
++        queue(host, ENGINE_RESUME, 1, now);
++        host->paused = FALSE;
++    }
+ }
+ 
+ static int key_action(const WindowsHost *host, WPARAM key) {
+@@ -602,6 +611,27 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
+     case WM_CLOSE:
+         host->closing = TRUE;
+         return 0;
++    case WM_ENTERSIZEMOVE:
++    case WM_ENTERMENULOOP:
++        /* The message loop below does not run until this ends. */
++        if (host->keep_running && SetTimer(window, 1, 15, NULL)) host->modal = TRUE;
++        break;
++    case WM_EXITSIZEMOVE:
++    case WM_EXITMENULOOP:
++        if (host->modal) {
++            KillTimer(window, 1);
++            host->modal = FALSE;
++        }
++        break;
++    case WM_TIMER:
++        if (host->modal && key == 1 && host->keep_running && !host->closing) {
++            /* The game, network and audio go on; only drawing waits. */
++            EngineFrame frame = {0};
++            if (update_interactive(host, host->modal_app, windows_now_ns(), TRUE, &frame) <= 0)
++                host->closing = TRUE;
++            return 0;
++        }
++        break;
+     case WM_ACTIVATE:
+         host->active = LOWORD(key) != WA_INACTIVE;
+         suspend(host);
+@@ -710,6 +740,16 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM key, LPARA
              return 0;
          }
          break;
@@ -1398,23 +1530,82 @@ index 927848d..3366ace 100644
      case WM_MOUSELEAVE:
          if (!host->mouse_down) cancel_mouse(host);
          else host->mouse_inside = FALSE;
-@@ -857,6 +862,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
-             continue;
+@@ -841,26 +881,35 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+             if (status > 0) status = 0;
+             break;
          }
-         if (present && !host->background) poll_controller(host);
-+        BOOL paced = FALSE;
-         if (present || host->event_count) {
-             if (present)
-                 engine_windows_renderer_timing(renderer, options->samples, stats->profile_count, NULL);
-@@ -883,6 +889,7 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+-        if (host->suspended || windows_audio_failed(audio)) {
++        /* A game that keeps running is not told to suspend again, or is told so
++         * once it no longer asks for it. */
++        BOOL idle = host->suspended && (!host->keep_running || host->sleeping);
++        if (idle != host->paused && (host->suspended || host->paused)) {
++            queue(host, idle ? ENGINE_SUSPEND : ENGINE_RESUME, 1, now);
++            host->paused = idle;
++        }
++        if (idle || windows_audio_failed(audio)) {
+             if (audio) {
+                 BOOL failed = windows_audio_stop(audio, stats);
+                 audio = NULL;
+-                if (failed && !host->suspended) {
++                if (failed && !idle) {
+                     status = HOST_AUDIO;
                      break;
                  }
-                 record_frame(host, sample, start, update, windows_now_ns());
-+                paced = engine_windows_renderer_paced(renderer) != 0;
-                 if (options->capture_path && options->capture_frame_plus_one == stats->frames &&
-                     engine_windows_renderer_capture(renderer, options->capture_path) < 0) {
-                     status = HOST_CAPTURE;
-@@ -893,7 +900,10 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+             }
+         }
+-        BOOL present = !host->suspended && host->width && host->height;
++        BOOL draw = !idle && !host->minimized && host->width && host->height;
++        BOOL present = draw || (!idle && host->keep_running);
+         if (now < deadline && present) {
+             wait_for_frame(frame_timer, deadline - now);
+             continue;
+         }
+-        if (present && !host->background) poll_controller(host);
++        if (present && !host->suspended && !host->background) poll_controller(host);
++        BOOL paced = FALSE;
+         if (present || host->event_count) {
+-            if (present)
++            if (draw)
+                 engine_windows_renderer_timing(renderer, options->samples, stats->profile_count, NULL);
+-            EngineSample *sample = present ? sample_at(host) : NULL;
++            EngineSample *sample = draw ? sample_at(host) : NULL;
+             EngineFrame frame = {0};
+             uint64_t start = windows_now_ns();
+             int32_t result = update_interactive(host, app, start, present, &frame);
+@@ -877,23 +926,33 @@ static int32_t interactive(WindowsHost *host, const EngineApp *app, void *render
+                         break;
+                     }
+                 }
+-                if (engine_windows_renderer_draw_at_resolution(renderer, &frame, host->width, host->height,
+-                        host->render_width, host->render_height, stats->frames) < 0) {
+-                    status = HOST_RENDER;
+-                    break;
+-                }
+-                record_frame(host, sample, start, update, windows_now_ns());
+-                if (options->capture_path && options->capture_frame_plus_one == stats->frames &&
+-                    engine_windows_renderer_capture(renderer, options->capture_path) < 0) {
+-                    status = HOST_CAPTURE;
+-                    break;
++                if (draw) {
++                    if (engine_windows_renderer_draw_at_resolution(renderer, &frame, host->width,
++                            host->height, host->render_width, host->render_height,
++                            stats->frames) < 0) {
++                        status = HOST_RENDER;
++                        break;
++                    }
++                    record_frame(host, sample, start, update, windows_now_ns());
++                    /* An unfocused window may be covered and not wait for
++                     * the display: keep the timer. */
++                    paced = !host->suspended && engine_windows_renderer_paced(renderer) != 0;
++                    if (options->capture_path &&
++                        options->capture_frame_plus_one == stats->frames &&
++                        engine_windows_renderer_capture(renderer, options->capture_path) < 0) {
++                        status = HOST_CAPTURE;
++                        break;
++                    }
+                 }
+             }
+         }
          if (present) {
              // Keep the QPC cadence through short wakeup delays. After a missed
              // frame's worth of time, resume from now instead of catching up.
@@ -1426,6 +1617,14 @@ index 927848d..3366ace 100644
          } else {
              deadline = 0;
              MsgWaitForMultipleObjectsEx(0, NULL, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+@@ -967,6 +1026,7 @@ int32_t engine_host_run(const EngineApp *app, const EngineOptions *options, Engi
+         host.active = GetActiveWindow() == host.window;
+         suspend(&host);
+     }
++    host.modal_app = app;
+     result = host.window ? interactive(&host, app, renderer) : offscreen(&host, app, renderer);
+     if (!result && options->capture_path) {
+         if (options->capture_frame_plus_one > stats->frames ||
 diff --git a/platform/windows/renderer.h b/platform/windows/renderer.h
 index 4263610..ba18b00 100644
 --- a/platform/windows/renderer.h

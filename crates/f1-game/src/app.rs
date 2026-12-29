@@ -911,6 +911,11 @@ impl Game for App {
         }
     }
 
+    /// In a LAN room or race the others go on whatever this window does.
+    fn keeps_running(&self) -> bool {
+        self.lan.live()
+    }
+
     fn pointer_captured(&self) -> bool {
         self.capture
     }
