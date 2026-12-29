@@ -475,6 +475,76 @@ fn inside(s: &Site, o: &mut Sets, rng: &mut Lcg, k: &f1_core::city::Block, dens:
     }
 }
 
+/// 머리가 뿌리에서 도로 쪽으로 나간 거리.
+const ARM: f64 = 2.3;
+
+/// 등이 바닥을 비추는 지도.
+fn lights(lamps: &Set) -> crate::Lights {
+    const CELL: f64 = 3.0;
+    const REACH: f64 = 26.0;
+    const HEAD: f64 = 8.4;
+    let heads: Vec<DVec3> = lamps
+        .cells
+        .values()
+        .flatten()
+        .map(|i| i.transform.transform_point3(v3(0.0, 0.0, -ARM)))
+        .collect();
+    let (lo, hi) = heads
+        .iter()
+        .fold((DVec3::MAX, DVec3::MIN), |(a, b), &p| (a.min(p), b.max(p)));
+    let (x0, z0) = (lo.x - REACH - CELL, lo.z - REACH - CELL);
+    let size = [hi.x - x0, hi.z - z0].map(|v| ((v + REACH + CELL) / CELL).ceil() as usize);
+    // 고가도로와 그 밑이 겹치면 더 밝은 쪽의 높이를 쓴다
+    let mut sum = vec![[0.0f32; 3]; size[0] * size[1]];
+    for p in &heads {
+        let (cx, cz) = ((p.x - x0) / CELL, (p.z - z0) / CELL);
+        let r = REACH / CELL;
+        for j in (cz - r).ceil() as usize..=(cz + r) as usize {
+            for i in (cx - r).ceil() as usize..=(cx + r) as usize {
+                let (dx, dz) = (i as f64 + 0.5 - cx, j as f64 + 0.5 - cz);
+                let d2 = (dx * dx + dz * dz) * CELL * CELL;
+                let edge = (1.0 - d2 / (REACH * REACH)).max(0.0);
+                // 갓이 옆으로 퍼뜨려서 점광원보다 완만하다
+                let e = (edge * HEAD * HEAD / (HEAD * HEAD + d2)) as f32;
+                let q = &mut sum[j * size[0] + i];
+                let y = p.y as f32;
+                if q[2] > 0.0 && (q[1] / q[2] - y).abs() > 4.0 {
+                    if e > q[2] {
+                        *q = [e, y * e, e];
+                    }
+                    continue;
+                }
+                *q = [q[0] + e, q[1] + y * e, q[2] + e];
+            }
+        }
+    }
+    let heights = [lo.y as f32 - 1.0, hi.y as f32 + 1.0];
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let texels = sum
+        .iter()
+        .map(|q| {
+            if q[2] <= 0.0 {
+                return [0; 4];
+            }
+            let l = [1.0, 0.80, 0.56].map(|c: f32| byte((c * q[0] / 1.6).sqrt()));
+            let y = (q[1] / q[2] - heights[0]) / (heights[1] - heights[0]);
+            [l[0], l[1], l[2], byte(y)]
+        })
+        .collect();
+    crate::Lights {
+        size: size.map(|v| v as u32),
+        rect: [
+            x0,
+            z0,
+            x0 + size[0] as f64 * CELL,
+            z0 + size[1] as f64 * CELL,
+        ]
+        .map(|v| v as f32),
+        heights,
+        texels,
+    }
+}
+
 fn stand_all(b: &mut Builder, o: Sets) {
     let vc = b.shared.vc;
     let lod = |g: &Geo, material: MaterialId, distance: f64| Lod {
@@ -485,6 +555,20 @@ fn stand_all(b: &mut Builder, o: Sets) {
     let far = b.q.far;
     let [near, simple] = lamp();
     let lods = [lod(&near, vc, 150.0), lod(&simple, vc, 700.0 * far)];
+    b.lights = Some(lights(&o.lamps));
+    let bulb = b.mat(Material {
+        shader: Shader::Glow,
+        color: [1.0, 0.86, 0.62, 1.0],
+        user: super::glow(0.0, 7.0),
+        ..Default::default()
+    });
+    let lens = [
+        lod(&bx(0.26, 0.04, 0.72, 0.0, 8.42, -ARM), bulb, 150.0),
+        lod(&bx(0.5, 0.2, 0.9, 0.0, 8.42, -ARM), bulb, 900.0 * far),
+    ];
+    let mut glow = Set::default();
+    glow.cells.clone_from(&o.lamps.cells);
+    glow.flush(b, "lamps", &lens, NONE);
     o.lamps.flush(b, "lamps", &lods, CAST);
     o.benches
         .flush(b, "benches", &[lod(&bench(), vc, 260.0 * far)], CAST);

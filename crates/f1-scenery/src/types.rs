@@ -98,6 +98,9 @@ pub enum Shader {
     Street,
     Facade,
     Concrete,
+    /// `user[0]`: at night the emissive light grows by x times, and y times
+    /// the surface's colour is added.
+    Glow,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

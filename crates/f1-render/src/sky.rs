@@ -21,6 +21,9 @@ pub struct Look {
     /// return nothing, so its players see thin cirrus only and a darker
     /// ambient light. Cloudy weathers turn it on for their cloud shapes.
     pub cumulus: bool,
+    /// 0 by day, below 0.5 at dusk, 1 at night: lamps come on, then the sky
+    /// goes dark and the sun becomes the moon.
+    pub night: f32,
 }
 
 impl Default for Look {
@@ -32,6 +35,7 @@ impl Default for Look {
             fog: None,
             grass: [0.07, 0.13, 0.04],
             cumulus: false,
+            night: 0.,
         }
     }
 }
@@ -262,7 +266,7 @@ fn bake_panorama(gpu: &Gpu, look: &Look, size: [u32; 3]) -> (wgpu::Texture, Hori
     });
     let sun = look.sun_direction();
     let uniform = gpu.uniform(&SkyUniform {
-        sun: [sun.x, sun.y, sun.z, 0.],
+        sun: [sun.x, sun.y, sun.z, crate::night::dark(look)],
         params: [
             if look.broken { 0.478 } else { 0.438 },
             look.haze,

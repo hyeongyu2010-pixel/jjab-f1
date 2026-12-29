@@ -10,22 +10,21 @@ use f1_render::Vec2;
 /// The map canvas of the original.
 const W: f32 = 1100.;
 const H: f32 = 820.;
-/// Half the width of the city with its motorway, and its northern edge.
-const TOWN: Vec2 = Vec2::new(2260., -1500.);
+/// Half the width of the city with its motorway.
+const TOWN: f32 = 2260.;
 
 #[derive(Default)]
 pub struct BigMap {
     pub on: bool,
-    /// Whether the open city fills the map, or its circuits are on it too.
-    /// Unset, it follows where the player is.
-    close: Option<bool>,
+    /// The town of the open city fills the map; it opens with the whole world.
+    close: bool,
     shape: Option<(String, MapShape)>,
 }
 
 impl BigMap {
     pub fn toggle(&mut self) {
         self.on = !self.on;
-        self.close = None;
+        self.close = false;
     }
 
     fn shape(&mut self, t: &Track) -> MapShape {
@@ -85,10 +84,7 @@ impl BigMap {
             (_, Some(i)) => Some((w.cars[i].p[0], w.cars[i].p[2])),
             _ => None,
         };
-        let close = w.track.roam && {
-            let in_town = me.is_none_or(|(x, z)| x.abs() < TOWN.x.into() && z > TOWN.y.into());
-            self.close.unwrap_or(in_town)
-        };
+        let close = w.track.roam && self.close;
         if w.track.roam {
             let r = rect(card.right() - 192., card.y + 8., 104., 44.);
             let text = if close {
@@ -97,11 +93,11 @@ impl BigMap {
                 "시내 보기"
             };
             if g.button(p, id("mapZoom"), r, text, Kind::Soft) {
-                self.close = Some(!close);
+                self.close = !close;
             }
         }
         if close {
-            m.k = (1000. / (2. * TOWN.x)).max(m.k);
+            m.k = (1000. / (2. * TOWN)).max(m.k);
             m.off = Vec2::new(550., 410.) - Vec2::new(0., -950.) * m.k;
         }
         let ap = w

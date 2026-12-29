@@ -152,7 +152,27 @@ pub fn look(track: &Track) -> fr::Look {
         fog: l.fog.map(|v| v as f32),
         grass: l.grass.map(|v| v as f32),
         cumulus: false,
+        night: 0.,
     }
+}
+
+/// The city's look at a time of day (`f1_ui::settings::HOURS`).
+fn at_hour(mut l: fr::Look, hour: &str) -> fr::Look {
+    match hour {
+        // the sun goes down over the sea, to the south west
+        "dusk" => {
+            l.sun = [7.5, 248.];
+            l.haze = l.haze.max(1.25);
+            l.night = 0.42;
+        }
+        // from here on it is the moon
+        "night" => {
+            l.sun = [34., 205.];
+            l.night = 1.;
+        }
+        _ => {}
+    }
+    l
 }
 
 fn guess_quality(settings: &Settings) -> String {
@@ -319,6 +339,12 @@ impl App {
         if let Some((built, loader)) = l.install.take() {
             let mut r = self.renderer.borrow_mut();
             r.look = look(&built.circuit.track);
+            r.set_lamps(built.scene.lights.as_ref().map(|l| fr::LampMap {
+                size: l.size,
+                rect: l.rect,
+                heights: l.heights,
+                texels: l.texels.clone(),
+            }));
             self.scenery = Some(loader.finish());
             self.line_profile = None;
             self.circuit = Some(built.circuit);
@@ -355,6 +381,12 @@ impl App {
         self.cars.clear(&mut self.renderer.borrow_mut());
         self.ui.begin_race(&world);
         self.ui.weather_now = world.weather().map(|w| w.kind.key());
+        let look = look(&world.track);
+        self.renderer.borrow_mut().look = if world.track.roam {
+            at_hour(look, &self.ui.settings.hour)
+        } else {
+            look
+        };
         // Clouds brighten the shade between the towers.
         self.renderer.borrow_mut().look.cumulus = world.track.city.is_some()
             || world
@@ -423,7 +455,16 @@ impl App {
         self.lan.tags.clear();
         self.menu_rig.reset();
         self.showcase = None;
-        self.renderer.borrow_mut().look.cumulus = false;
+        {
+            let mut r = self.renderer.borrow_mut();
+            r.look.cumulus = false;
+            if r.look.night > 0. {
+                if let Some(c) = &self.circuit {
+                    r.look = look(&c.track);
+                }
+                r.beams.clear();
+            }
+        }
         self.state = State::Menu;
     }
 

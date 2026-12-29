@@ -91,6 +91,8 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
     let tex = b.tex(plates(&s.city.venues));
     let sign = b.mat(Material {
         textures: [Some(tex), None, None, None],
+        shader: Shader::Glow,
+        user: super::glow(4.0, 0.0),
         emissive: [0.35; 3],
         emissive_map: Some(tex),
         roughness: 0.5,
@@ -104,11 +106,15 @@ pub(super) fn venues(b: &mut Builder, s: &Site) {
     // 안쪽은 조명을 받은 만큼 조금 밝힌다
     let inner = b.mat(Material {
         roughness: 0.65,
+        shader: Shader::Glow,
+        user: super::glow(0.0, 0.4),
         emissive: [0.07, 0.068, 0.062],
         ..Default::default()
     });
     let polished = b.mat(Material {
         roughness: 0.16,
+        shader: Shader::Glow,
+        user: super::glow(0.0, 0.35),
         emissive: [0.03, 0.03, 0.03],
         ..Default::default()
     });

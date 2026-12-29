@@ -142,7 +142,7 @@ pub enum Phase {
 }
 
 /// 자유 주행에서 나갈 수 있는 거리.
-const EDGE: f64 = 5250.0;
+const EDGE: f64 = 6300.0;
 
 /// 경기 하나의 전체 상태.
 #[derive(Debug, Clone)]

@@ -114,8 +114,8 @@ fn city_land() -> Vec<(Vec<Vec2>, Color)> {
     };
     let [mid, half, end] = CHANNEL;
     let mut out = vec![
-        (area(-6000., PROMENADE, 6000., SHORE), rgb(0xb7a883)),
-        (area(-6000., SHORE, 6000., 4000.), rgb(0x2f5f78)),
+        (area(-7500., PROMENADE, 7500., SHORE), rgb(0xb7a883)),
+        (area(-7500., SHORE, 7500., 4000.), rgb(0x2f5f78)),
         (area(mid - half, end, mid + half, SHORE), rgb(0x2f5f78)),
     ];
     for b in &city().blocks {

@@ -96,6 +96,7 @@ pub fn auto(args: &[String]) -> Result<(), String> {
                 height = number(value()?)?;
             }
             "--weather" => settings.weather = value()?.clone(),
+            "--hour" => settings.hour = value()?.clone(),
             "--res" => settings.resolution = number(value()?)?,
             "--quality" => settings.preset = Some(value()?.clone()),
             "--ai" => settings.n_ai = number(value()?)?,

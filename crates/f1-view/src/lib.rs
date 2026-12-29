@@ -3,6 +3,7 @@
 pub mod cars;
 mod crew;
 mod crowd;
+mod night;
 pub mod people;
 pub mod plots;
 pub mod ropes;

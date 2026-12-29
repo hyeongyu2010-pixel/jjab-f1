@@ -1,7 +1,7 @@
 // sky.js FS. Output: hemisphere panorama, u = azimuth, v = sqrt(y),
 // alpha = cloud transmittance.
 struct Sky {
-    sun: vec4f,      // xyz
+    sun: vec4f,      // xyz, w: how dark the night is
     params: vec4f,   // cov, haze, seed, steps
     size: vec4f,     // width, height, cumulus
 }
@@ -184,6 +184,13 @@ fn fs(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         radiance = radiance * tc + lc * fade;
         tr *= mix(1.0, tc, fade);
     }
-    let c = sky * tr + radiance;
+    var c = sky * tr + radiance;
+    if sk.sun.w > 0.0 {
+        // moonlit clouds over the glow of the city
+        let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+        let glow = vec3f(0.030, 0.021, 0.017) * exp(-d.y * 5.0) + vec3f(0.0060, 0.0078, 0.0155);
+        let moonlit = l * vec3f(0.0052, 0.0072, 0.0125) + glow * (1.0 + 0.8 * (1.0 - tr));
+        c = mix(c, moonlit, sk.sun.w);
+    }
     return vec4f(max(c, vec3f(0.0)), tr);
 }

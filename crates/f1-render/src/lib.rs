@@ -15,6 +15,7 @@ pub mod fx;
 mod gpu;
 pub mod material;
 pub mod mesh;
+mod night;
 mod post;
 mod probe;
 pub mod quality;
@@ -29,6 +30,7 @@ pub use canvas::{Canvas2d, Color, FontId, ImageId, LineCap, LineJoin, Paint, Pat
 pub use glam::{self, DMat4, DVec3, Mat4, Vec2, Vec3, Vec4};
 pub use material::{Blend, Material, MaterialId, ShaderId, TextureData, TextureId};
 pub use mesh::{Extra, MeshData, Skin, Vertex};
+pub use night::{Beam, LampMap, MAX_BEAMS};
 pub use probe::PROBE_VIEW;
 pub use quality::Quality;
 pub use scene::{DrawItem, Instance, InstanceSetId, Lod, MeshId};
@@ -171,6 +173,11 @@ pub struct Renderer {
     pub probe: Option<DVec3>,
     /// The weather; `None` renders the clear sky as ever.
     pub atmosphere: Option<Atmosphere>,
+    /// Street lamps and head lamps, seen when `Look::night` is on. Change the
+    /// map with `set_lamps`.
+    pub(crate) lamps: Option<LampMap>,
+    pub(crate) lamps_new: bool,
+    pub beams: Vec<Beam>,
     pub(crate) decorator: Option<ShaderDecorator>,
     pub(crate) redecorate: bool,
     /// One view, or two for split screen.
@@ -197,6 +204,11 @@ impl Default for Renderer {
 }
 
 impl Renderer {
+    pub fn set_lamps(&mut self, lamps: Option<LampMap>) {
+        self.lamps = lamps;
+        self.lamps_new = true;
+    }
+
     pub fn new(quality: Quality) -> Self {
         Self {
             marks: None,
@@ -211,6 +223,9 @@ impl Renderer {
             bones: Vec::new(),
             probe: None,
             atmosphere: None,
+            lamps: None,
+            lamps_new: false,
+            beams: Vec::new(),
             decorator: None,
             redecorate: false,
             views: vec![View::default()],

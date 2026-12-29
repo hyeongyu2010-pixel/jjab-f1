@@ -25,7 +25,7 @@ pub struct Plot {
     pub road: &'static [[f64; 2]],
 }
 
-pub const PLOTS: [Plot; 10] = [
+pub const PLOTS: [Plot; 13] = [
     Plot {
         id: "monza",
         at: [100.0, -2800.0],
@@ -176,6 +176,59 @@ pub const PLOTS: [Plot; 10] = [
             [2683.0, -832.0],
         ],
     },
+    // 헝가로링과 스파 사이로
+    Plot {
+        id: "zandvoort",
+        at: [-3400.0, -4250.0],
+        gate: [437.0, 100.0],
+        side: 1.0,
+        road: &[
+            [-2600.0, -1500.0],
+            [-2648.0, -1700.0],
+            [-2640.0, -2600.0],
+            [-2650.0, -3500.0],
+            [-2690.0, -3820.0],
+            [-2780.0, -3990.0],
+            [-2880.0, -4085.0],
+        ],
+    },
+    // 실버스톤과 바르셀로나 사이로
+    Plot {
+        id: "interlagos",
+        at: [3350.0, -4200.0],
+        gate: [228.0, 212.0],
+        side: -1.0,
+        road: &[
+            [2745.0, -1740.0],
+            [2690.0, -1930.0],
+            [2612.0, -2200.0],
+            [2606.0, -2700.0],
+            [2612.0, -3150.0],
+            [2760.0, -3350.0],
+            [3300.0, -3362.0],
+            [3680.0, -3400.0],
+            [3800.0, -3560.0],
+            [3790.0, -3790.0],
+            [3690.0, -3945.0],
+        ],
+    },
+    // 바르셀로나와 오스틴 사이로
+    Plot {
+        id: "montreal",
+        at: [4695.0, -2760.0],
+        gate: [-168.0, 441.0],
+        side: 1.0,
+        road: &[
+            [2640.0, -1575.0],
+            [2800.0, -1588.0],
+            [3400.0, -1580.0],
+            [4000.0, -1578.0],
+            [4270.0, -1630.0],
+            [4380.0, -1830.0],
+            [4390.0, -2120.0],
+            [4425.0, -2290.0],
+        ],
+    },
 ];
 
 /// 서킷 끝에서 구역의 경계까지.
@@ -183,6 +236,8 @@ const MARGIN: f64 = 260.0;
 /// 도시의 땅으로 이어지는 폭: 방호벽에서 잰 거리.
 const BLEND: [f64; 2] = [22.0, 165.0];
 const HINT: f64 = 40.0;
+/// 방호벽에서 이보다 멀면 코너 안쪽이 아니다.
+const TIGHT: f64 = 30.0;
 const NONE: u32 = u32::MAX;
 /// 서킷의 가장 낮은 노면은 이 높이보다 낮아지지 않는다.
 const LOWEST: f64 = 2.5;
@@ -406,9 +461,6 @@ impl Placed {
             o
         };
         let list = self.hints[k];
-        if list[1] == NONE {
-            return at(if list[0] == NONE { 0 } else { list[0] });
-        }
         // (방호벽 안이면 0, 높이로 매긴 차례)
         let rank = |o: &Loc| -> (f64, f64) {
             let b = if o.d > 0.0 { &t.bl } else { &t.br };
@@ -420,12 +472,27 @@ impl Placed {
             t.surface(&mut q);
             (0.0, if q.h < y + 1.2 { y - q.h } else { 1e4 + q.h })
         };
-        list.into_iter()
-            .filter(|&i| i != NONE)
-            .map(at)
-            .map(|o| (rank(&o), o))
-            .min_by(|a, b| a.0 .0.total_cmp(&b.0 .0).then(a.0 .1.total_cmp(&b.0 .1)))
-            .map_or_else(Loc::default, |q| q.1)
+        let best = |list: &mut dyn Iterator<Item = u32>| {
+            list.map(at)
+                .map(|o| (rank(&o), o))
+                .min_by(|a, b| a.0 .0.total_cmp(&b.0 .0).then(a.0 .1.total_cmp(&b.0 .1)))
+        };
+        let found = || list.into_iter().filter(|&i| i != NONE);
+        let Some(first) = best(&mut found()) else {
+            return at(0);
+        };
+        if first.0 .0 == 0.0 || first.0 .1 > TIGHT {
+            return first.1;
+        }
+        // 급한 코너의 안쪽에서는 가까운 점이 여럿이라 앞뒤에서도 찾는다
+        let n = t.n as u32;
+        let step = (12.0 / t.ds) as u32;
+        let mut round = found()
+            .flat_map(|i| (1..=3).map(move |k| (i, k * step)))
+            .flat_map(|(i, k)| [(i + k) % n, (i + n - k) % n]);
+        best(&mut round)
+            .filter(|q| q.0 .0 == 0.0)
+            .map_or(first.1, |q| q.1)
     }
 
     /// 방호벽 안쪽이면 그 자리의 서킷 좌표와 노면.

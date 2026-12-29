@@ -19,7 +19,16 @@ fn sky_color(d: vec3f, disc: bool) -> vec3f {
     let s = textureSampleLevel(sky_map, sky_sampler, uv, 0.0);
     var c = s.rgb;
     let mu = dot(d, g.sun.xyz);
-    if disc {
+    let dark = clamp(g.night.x * 2.0 - 1.0, 0.0, 1.0);
+    if disc && dark > 0.0 {
+        c += vec3f(0.92, 0.95, 1.0) * s.a * s.a
+            * (smoothstep(0.99992, 0.99995, mu) * 2.4 + pow(max(mu, 0.0), 900.0) * 0.05);
+        let p = d * 190.0;
+        let cell = floor(p);
+        let h = fract(sin(vec3f(dot(cell, vec3f(127.1, 311.7, 74.7)), dot(cell, vec3f(269.5, 183.3, 246.1)), dot(cell, vec3f(113.5, 271.9, 124.6)))) * 43758.5453);
+        let star = 1.0 - smoothstep(0.05, 0.16, length(p - cell - 0.25 - 0.5 * h));
+        c += vec3f(0.85, 0.92, 1.0) * star * step(0.965, h.x) * (0.15 + 0.6 * h.y * h.y) * s.a * smoothstep(0.03, 0.35, d.y);
+    } else if disc {
         c += vec3f(1.0, 0.93, 0.82) * s.a * s.a
             * (smoothstep(0.99996, 0.999975, mu) * 160.0 + pow(max(mu, 0.0), 2600.0) * 5.0 + pow(max(mu, 0.0), 320.0) * 0.5);
     }

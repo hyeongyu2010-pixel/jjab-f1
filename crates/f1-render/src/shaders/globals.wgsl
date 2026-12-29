@@ -16,5 +16,8 @@ struct Globals {
     shadow_matrix: array<mat4x4f, 4>,
     weather: vec4f,     // snow, wet, overcast, ground map rows
     wind: vec4f,        // wind x, z, visibility
+    night: vec4f,       // Look::night, head lamp count, lamp map heights
+    lamp_rect: vec4f,   // lamp map x0, z0, x1, z1
+    beams: array<vec4f, 12>,        // head lamps: position, direction
 }
 @group(0) @binding(0) var<uniform> g: Globals;

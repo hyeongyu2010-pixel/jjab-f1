@@ -140,6 +140,13 @@ impl Mesh {
     }
 }
 
+/// [`Shader::Glow`]의 값: 밤에 빛이 몇 배 더해지고, 바탕색이 얼마나 빛나는지.
+fn glow(times: f32, colour: f32) -> [[f32; 4]; 8] {
+    let mut user = [[0.0; 4]; 8];
+    user[0] = [times, colour, 0.0, 0.0];
+    user
+}
+
 /// 도시를 그리는 데 필요한 것.
 pub(crate) struct Site<'a> {
     city: &'a City,

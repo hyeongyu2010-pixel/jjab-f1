@@ -10,6 +10,8 @@
 @group(0) @binding(7) var probe_map: texture_cube<f32>;
 // The ground condition cells of `Renderer::atmosphere`.
 @group(0) @binding(8) var weather_map: texture_2d<f32>;
+// Street lamps from above: root of the light, height of the lit ground.
+@group(0) @binding(9) var lamp_map: texture_2d<f32>;
 
 struct MaterialU {
     color: vec4f,
@@ -295,6 +297,36 @@ fn apply_fog(color: vec3f, ray: vec3f) -> vec3f {
     return mix(color, mix(g.fog_color.rgb, g.fog_sun.rgb, scatter * 0.55), clamp(amount, 0.0, 1.0));
 }
 
+// Light of the street lamps and the head lamps on a surface.
+fn lamp_light(p: vec3f, n: vec3f) -> vec3f {
+    var e = vec3f(0.0);
+    let size = g.lamp_rect.zw - g.lamp_rect.xy;
+    if size.x > 0.0 {
+        let uv = (p.xz + g.camera.xz - g.lamp_rect.xy) / size;
+        if all(uv > vec2f(0.0)) && all(uv < vec2f(1.0)) {
+            let t = textureSampleLevel(lamp_map, env_sampler, uv, 0.0);
+            let h = p.y + g.camera.y - mix(g.night.z, g.night.w, t.a);
+            let k = smoothstep(-5.0, -2.0, h) * (1.0 - 0.9 * smoothstep(6.0, 19.0, h));
+            e += t.rgb * t.rgb * (8.5 * k * max(0.45 + 0.55 * n.y, 0.12));
+        }
+    }
+    for (var i = 0; i < i32(g.night.y); i++) {
+        let v = p - g.beams[2 * i].xyz;
+        let dir = g.beams[2 * i + 1].xyz;
+        let ahead = dot(v, dir);
+        if ahead > 0.0 && ahead < 90.0 {
+            let side = length(cross(dir, v).xz);
+            let d2 = dot(v, v);
+            let spread = exp(-pow(side / (1.1 + 0.30 * ahead), 2.0) * 1.4);
+            let high = smoothstep(0.10, -0.01, (v.y - 0.2) / (ahead + 4.0));
+            let facing = 0.3 + 0.7 * saturate(dot(n, -v / sqrt(d2)));
+            e += vec3f(1.0, 0.95, 0.86) * (1000.0 / (d2 + 170.0) * spread * (0.12 + 0.88 * high) * facing
+                * smoothstep(0.3, 2.0, ahead) * smoothstep(90.0, 55.0, ahead));
+        }
+    }
+    return e * min(g.night.x * 1.4, 1.0);
+}
+
 @fragment
 fn fs_main(i: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
     let s = make_surface(i, front);
@@ -345,6 +377,12 @@ fn fs_main(i: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4f {
         indirect_diffuse *= s.diffuse_scale;
         indirect_specular = mix(indirect_specular * s.specular_scale, s.specular_override.rgb, s.specular_override.a);
         color = direct + indirect_diffuse + indirect_specular + s.emissive;
+        if g.night.x > 0.0 {
+            let lamps = lamp_light(i.world, n);
+            // without a real highlight, smooth surfaces only pick up the glow
+            let sheen = fss_ess * (0.10 + 0.25 * s.clearcoat);
+            color += lamps * (diffuse * RECIPROCAL_PI * mix(0.6, 1.0, s.ao) + sheen * RECIPROCAL_PI);
+        }
 
         if s.clearcoat > 0.0 {
             let cr = min(max(s.clearcoat_roughness, 0.0525) + geometry_roughness, 1.0);

@@ -52,6 +52,17 @@ pub struct Scene {
     pub lamps: Vec<MaterialId>,
     /// Emissive map of the trackside screen ([`canvas::leaderboard`]).
     pub board: Option<TextureId>,
+    /// The street lamps' light, for the night.
+    pub lights: Option<Lights>,
+}
+
+/// Light on the ground seen from above (`f1_render::LampMap`).
+#[derive(Clone, Debug, Default)]
+pub struct Lights {
+    pub size: [u32; 2],
+    pub rect: [f32; 4],
+    pub heights: [f32; 2],
+    pub texels: Vec<[u8; 4]>,
 }
 
 /// Linear emissive of a lit start light (`#ff1204` at intensity 9).
@@ -134,5 +145,6 @@ pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
         grass,
         lamps: props.lamps,
         board: Some(props.board),
+        lights: b.lights,
     }
 }

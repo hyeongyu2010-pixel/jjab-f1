@@ -411,6 +411,8 @@ fn billboards(b: &mut Builder, s: &Site) {
     let tex = b.tex(ads());
     let m = b.mat(Material {
         textures: [Some(tex), None, None, None],
+        shader: Shader::Glow,
+        user: super::glow(6.0, 0.0),
         emissive: [0.16; 3],
         emissive_map: Some(tex),
         roughness: 0.5,

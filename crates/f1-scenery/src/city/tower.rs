@@ -251,6 +251,8 @@ pub(super) fn tower(b: &mut Builder, s: &Site) {
     let stalls = b.tex(stalls(&shops.map(|s| (s.1, s.2))));
     let stalls = b.mat(Material {
         textures: [Some(stalls), None, None, None],
+        shader: Shader::Glow,
+        user: super::glow(1.5, 0.0),
         emissive: [0.3; 3],
         emissive_map: Some(stalls),
         roughness: 0.6,
@@ -283,6 +285,8 @@ pub(super) fn tower(b: &mut Builder, s: &Site) {
     );
     let sign = b.mat(Material {
         textures: [Some(tex), None, None, None],
+        shader: Shader::Glow,
+        user: super::glow(4.0, 0.0),
         emissive: [0.4; 3],
         emissive_map: Some(tex),
         roughness: 0.5,
@@ -305,17 +309,23 @@ pub(super) fn tower(b: &mut Builder, s: &Site) {
     });
     let inner = b.mat(Material {
         roughness: 0.6,
+        shader: Shader::Glow,
+        user: super::glow(0.0, 0.4),
         emissive: [0.06, 0.06, 0.057],
         double_sided: true,
         ..Default::default()
     });
     let polished = b.mat(Material {
         roughness: 0.18,
+        shader: Shader::Glow,
+        user: super::glow(0.0, 0.35),
         emissive: [0.02; 3],
         ..Default::default()
     });
     let lamp = b.mat(Material {
         color: [1.0, 0.96, 0.88, 1.0],
+        shader: Shader::Glow,
+        user: super::glow(1.0, 0.0),
         emissive: [1.5, 1.42, 1.28],
         double_sided: true,
         ..Default::default()

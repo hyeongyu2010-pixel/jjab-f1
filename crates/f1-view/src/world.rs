@@ -283,6 +283,7 @@ impl WorldView {
         let cars = &self.cars;
         self.weather
             .draw(r, world, d, |id| cars.get(&id).map(CarView::root));
+        crate::night::beams(r, world, d, |id| cars.get(&id).map(CarView::root));
         let at: Vec<DVec3> = d.eyes.iter().map(|e| e.camera.position).collect();
         self.signals.draw(r, world, &at);
         self.street.draw(&mut self.garage, r, world, &at);

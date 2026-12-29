@@ -218,6 +218,7 @@ pub(crate) struct State {
     shadow: Option<ShadowMap>,
     probe: Option<Probe>,
     weather_map: Option<WeatherMap>,
+    lamps: Option<wgpu::TextureView>,
     /// Globals of the six cube faces, then of the views that sample the cube.
     probe_binds: Vec<wgpu::BindGroup>,
     targets: Option<Targets>,
@@ -296,6 +297,7 @@ impl State {
             shadow: None,
             probe: None,
             weather_map: None,
+            lamps: None,
             probe_binds: Vec::new(),
             targets: None,
             scaled: None,
@@ -956,6 +958,12 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
     if atmosphere::upload(gpu, r.atmosphere.as_ref(), &mut state.weather_map) {
         state.views.clear();
     }
+    // the state may be new while the map is not
+    if std::mem::take(&mut r.lamps_new) || state.lamps.is_none() && r.lamps.is_some() {
+        state.lamps = r.lamps.as_ref().map(|m| crate::night::upload(gpu, m));
+        state.views.clear();
+    }
+    let lamps = state.lamps.as_ref().unwrap_or(&gpu.black);
     let weather = state.weather_map.as_ref().map_or(&gpu.black, |m| &m.view);
     let level = Probe::level(q.reflections);
     if level == 0 || r.probe.is_none() {
@@ -990,7 +998,7 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
                 let map = if i == 0 { shadow } else { &gpu.no_shadow };
                 let cube = state.probe.as_ref().filter(|_| i == 0);
                 let cube = cube.map_or(&gpu.no_probe, |p| &p.cube);
-                gpu.globals_bind(buffer, map, &sky.env, &sky.panorama, cube, weather)
+                gpu.globals_bind(buffer, map, &sky.env, &sky.panorama, cube, weather, lamps)
             })
             .collect();
         state.views.push(ViewState {
@@ -1008,7 +1016,7 @@ fn prepare(r: &mut Renderer, state: &mut State, target: &RenderTarget<'_>) {
                 .iter()
                 .map(|buffer| {
                     let (env, sky) = (&sky.env, &sky.panorama);
-                    gpu.globals_bind(buffer, shadow, env, sky, &gpu.no_probe, weather)
+                    gpu.globals_bind(buffer, shadow, env, sky, &gpu.no_probe, weather, lamps)
                 })
                 .collect()
         });
@@ -1090,6 +1098,8 @@ fn globals(
         g.cascade[i] = [c.breaks[0], c.breaks[1], c.normal_bias, 0.];
         g.shadow_matrix[i] = c.matrix.to_cols_array_2d();
     }
+    let lamps = r.lamps.as_ref();
+    crate::night::apply(&r.look, lamps, &r.beams, camera.position, &mut g);
     atmosphere::apply(r.atmosphere.as_ref(), &mut g);
     g
 }

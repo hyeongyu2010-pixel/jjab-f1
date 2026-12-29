@@ -286,6 +286,8 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
     let tex = b.tex(atlas());
     let m = b.mat(Material {
         textures: [Some(tex), None, None, None],
+        shader: Shader::Glow,
+        user: super::glow(14.0, 0.0),
         emissive: [0.10; 3],
         emissive_map: Some(tex),
         roughness: 0.5,
@@ -298,6 +300,8 @@ pub(super) fn signs(b: &mut Builder, s: &Site) {
     let tex = b.tex(shopfront::atlas());
     let m = b.mat(Material {
         textures: [Some(tex), None, None, None],
+        shader: Shader::Glow,
+        user: super::glow(3.4, 0.0),
         emissive: [0.24; 3],
         emissive_map: Some(tex),
         roughness: 0.22,

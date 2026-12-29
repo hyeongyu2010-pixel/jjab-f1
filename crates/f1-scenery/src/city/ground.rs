@@ -431,14 +431,14 @@ pub(super) fn ground(b: &mut Builder, s: &Site) {
     let mut far = if s.race.is_some() {
         vec![-2800.0]
     } else {
-        cuts(-5800.0, -2800.0, 150.0)
+        cuts(-7000.0, -2800.0, 150.0)
     };
     let mut vs = far.clone();
     vs.extend(&cuts(-2800.0, PROMENADE, 40.0)[1..]);
     let sides = if s.race.is_some() {
         vec![-2600.0]
     } else {
-        cuts(-5600.0, -2600.0, 150.0)
+        cuts(-6650.0, -2600.0, 150.0)
     };
     let mut west = sides.clone();
     west.extend(&cuts(-2600.0, u0, 40.0)[1..]);

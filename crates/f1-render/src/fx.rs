@@ -54,6 +54,7 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let seed = i.param.z;
     let sun = vec3f(1.5, 1.45, 1.35);
     let r = length(u);
+    let day = 1.0 - 0.93 * clamp(g.night.x * 2.0 - 1.0, 0.0, 1.0);
     var out: vec4f;
     if kind < 0.5 {
         if r > 1.0 { discard; }
@@ -63,14 +64,14 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         let n = normalize(vec3f(u + vec2f(q1 - 0.5, q2 - 0.5) * 0.9, sqrt(max(0.05, 1.0 - r * r))));
         let light = dot(n, (g.view * vec4f(g.sun.xyz, 0.0)).xyz) * 0.5 + 0.5;
         let c = tint.rgb * mix(vec3f(0.42, 0.50, 0.62), sun * 1.12, light * light);
-        out = vec4f(c * a, a);
+        out = vec4f(c * day * a, a);
     } else if kind < 1.5 {
         out = vec4f(tint.rgb * ((1.0 - abs(u.y)) * tint.a), 0.0);
     } else if kind < 2.5 {
         out = vec4f(tint.rgb * (pow(max(0.0, 1.0 - r), 1.6) * tint.a), 0.0);
     } else {
         let a = (1.0 - smoothstep(0.55, 0.9, r + 0.5 * (fx_noise(u * 3.0 + seed) - 0.5))) * tint.a;
-        out = vec4f(tint.rgb * (0.55 + 0.6 * (u.y * 0.5 + 0.5)) * sun * 0.7 * a, a);
+        out = vec4f(tint.rgb * (0.55 + 0.6 * (u.y * 0.5 + 0.5)) * sun * 0.7 * day * a, a);
     }
     (*s).base = out;
     (*s).emissive = vec3f(0.0);

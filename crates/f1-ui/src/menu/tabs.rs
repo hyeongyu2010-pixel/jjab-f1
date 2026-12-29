@@ -1,6 +1,6 @@
 //! The car, circuit, driver and race tabs.
 use super::*;
-use crate::settings::{ASSISTS, DENSITY, WEATHER};
+use crate::settings::{ASSISTS, DENSITY, HOURS, WEATHER};
 use f1_core::city::street::ROAM;
 use f1_core::people::TEAMS;
 use f1_core::vehicles::{SliderUnit, CARS, PRESET_NAMES, SLIDERS, TYRES};
@@ -163,6 +163,16 @@ fn slider_text(u: SliderUnit, v: f64, m: f64) -> String {
 
 pub(crate) fn percent(v: f64) -> String {
     format!("{}%", (v * 100.).round())
+}
+
+/// The city's time of day.
+pub(super) fn hours(g: &mut Gui, p: &mut Painter, c: &mut Col, s: &mut Settings, dirty: &mut bool) {
+    c.h2(p, 18., "시간대");
+    let sel = HOURS.iter().position(|h| h.0 == s.hour);
+    if let Some(i) = c.seg(g, p, "hour", &HOURS.map(|h| h.1), sel, false) {
+        s.hour = HOURS[i].0.into();
+        *dirty = true;
+    }
 }
 
 impl Menu {
@@ -570,6 +580,7 @@ impl Menu {
             dirty = true;
         }
         if roam {
+            hours(g, p, c, s, &mut dirty);
             c.h2(p, 18., "교통량");
             let sel = DENSITY.iter().position(|d| d.0 == s.traffic);
             if let Some(i) = c.seg(g, p, "traffic", &DENSITY.map(|d| d.1), sel, false) {

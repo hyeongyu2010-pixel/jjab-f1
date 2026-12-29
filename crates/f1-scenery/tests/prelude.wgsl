@@ -12,6 +12,9 @@ struct Globals {
     shadow: vec4f,
     cascade: array<vec4f, 4>,
     shadow_matrix: array<mat4x4f, 4>,
+    weather: vec4f,
+    wind: vec4f,
+    night: vec4f,
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 

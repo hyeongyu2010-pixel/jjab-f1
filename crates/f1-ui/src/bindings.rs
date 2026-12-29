@@ -159,8 +159,8 @@ actions! {
     "공통" {
         enter "타기·내리기" Both ["KeyF", ""] b(3);
         cam "시점 바꾸기" Both ["KeyV", ""] b(6);
-        guide "바닥 가이드 켜기·끄기" Both ["KeyM", ""] None;
-        map "큰 지도 열기·닫기" Both ["KeyJ", ""] None;
+        guide "바닥 가이드 켜기·끄기" Both ["Digit1", ""] None;
+        map "큰 지도 열기·닫기" Both ["KeyM", "KeyJ"] None;
         tyre "피트에서 바꿀 타이어 고르기" Both ["KeyY", ""] None;
         god "무적 모드 켜기·끄기" Both ["KeyI", ""] None;
         look "뒤 보기" Both ["KeyB", ""] b(9);
@@ -239,6 +239,22 @@ impl Bindings {
             }
             if let Some(p) = saved.pad.get(a.id) {
                 b.pad[i] = *p;
+            }
+        }
+        // these defaults came later: a key the player already uses stays theirs
+        for a in [Act::map, Act::guide] {
+            if saved.keys.contains_key(a.def().id) {
+                continue;
+            }
+            for slot in 0..2 {
+                let code = b.key(a, slot).to_string();
+                if b.key_conflict(a, &code).is_some() {
+                    b.keys[a as usize][slot].clear();
+                }
+            }
+            let keys = &mut b.keys[a as usize];
+            if keys[0].is_empty() {
+                keys.swap(0, 1);
             }
         }
         b
@@ -341,5 +357,15 @@ mod tests {
         let back: Saved = serde_json::from_str(&json).expect("parse");
         assert_eq!(Bindings::load(&back), b);
         assert!(PadSource::try_from("a9+".to_string()).is_err());
+    }
+
+    #[test]
+    fn the_map_key_yields_to_a_chosen_one() {
+        let mut s = Saved::default();
+        s.keys.insert("tow".into(), ["KeyM".into(), String::new()]);
+        let b = Bindings::load(&s);
+        assert_eq!(b.key(Act::tow, 0), "KeyM");
+        assert_eq!(b.key(Act::map, 0), "KeyJ");
+        assert_eq!(Bindings::load(&Saved::default()).key(Act::map, 0), "KeyM");
     }
 }

@@ -25,6 +25,7 @@ pub fn source(shader: Shader) -> Option<&'static str> {
         Shader::Street => include_str!("shaders/street.wgsl"),
         Shader::Facade => include_str!("shaders/facade.wgsl"),
         Shader::Concrete => include_str!("shaders/concrete.wgsl"),
+        Shader::Glow => include_str!("shaders/glow.wgsl"),
         Shader::Standard => return None,
     })
 }

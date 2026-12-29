@@ -1,7 +1,7 @@
 //! The LAN screens: nickname and room name, room list, host, direct IP, lobby.
 use f1_core::city::street::ROAM;
 
-use super::tabs::{pick_card, Col, GRIP_CHOICES, SKILLS};
+use super::tabs::{hours, pick_card, Col, GRIP_CHOICES, SKILLS};
 use super::*;
 use crate::lan::{Lobby, MAX_PLAYERS};
 use f1_core::vehicles::CARS;
@@ -394,6 +394,10 @@ impl Menu {
                 p.fill(rect(r.x, r.bottom() - 1., r.w, 1.), 0., LINE);
             }
             c.note(p, "설정은 방장이 정합니다.");
+        }
+        if l.track == ROAM {
+            hours(g, p, c, ctx.settings, &mut ctx.dirty);
+            c.note(p, "시간대는 내 화면에만 적용됩니다.");
         }
         c.h2(p, 18., "채팅");
         let s = style(15., 400, INK);

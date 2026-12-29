@@ -249,12 +249,17 @@ pub struct Settings {
     /// Cars and people of the free-roam city, keys of [`DENSITY`].
     pub traffic: String,
     pub crowd: String,
+    /// Time of day in the free-roam city, a key of [`HOURS`].
+    pub hour: String,
     /// Police in the free-roam city.
     pub police: bool,
     /// 도시에서 번 돈 (원)과 산 차 (vehicle keys).
     pub money: u64,
     pub garage: Vec<String>,
 }
+
+/// Times of day in the city.
+pub const HOURS: [(&str, &str); 3] = [("day", "낮"), ("dusk", "노을"), ("night", "밤")];
 
 /// How busy the city is.
 pub const DENSITY: [(&str, &str); 3] = [("few", "적음"), ("normal", "보통"), ("many", "많음")];
@@ -380,6 +385,7 @@ impl Default for Settings {
             weather: "clear".into(),
             traffic: "many".into(),
             crowd: "many".into(),
+            hour: "day".into(),
             police: true,
             money: 50_000_000,
             garage: Vec::new(),
@@ -472,6 +478,9 @@ impl Settings {
         c(&mut self.vol, 0., 1., 0.7);
         if !WEATHER.iter().any(|w| w.0 == self.weather) {
             self.weather = "clear".into();
+        }
+        if !HOURS.iter().any(|h| h.0 == self.hour) {
+            self.hour = "day".into();
         }
         for v in [&mut self.traffic, &mut self.crowd] {
             if !DENSITY.iter().any(|d| d.0 == *v) {

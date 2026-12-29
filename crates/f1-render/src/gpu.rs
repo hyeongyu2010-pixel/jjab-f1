@@ -27,15 +27,21 @@ pub(crate) struct Globals {
     pub weather: [f32; 4],
     /// wind x, z, visibility
     pub wind: [f32; 4],
+    /// `Look::night`, count of `beams`, heights of the lamp map
+    pub night: [f32; 4],
+    pub lamp_rect: [f32; 4],
+    /// Head lamps: position relative to the camera, direction.
+    pub beams: [[f32; 4]; 2 * crate::night::MAX_BEAMS],
 }
 
 /// Sky dome ground: the grass color mixed toward grey, as `setLook`.
 pub(crate) fn ground_color(look: &Look) -> [f32; 4] {
+    let day = 1. - 0.985 * crate::night::dark(look);
     let g = look.grass;
     let grey = [0.17, 0.165, 0.15];
     std::array::from_fn(|i| {
         if i < 3 {
-            g[i] + (grey[i] - g[i]) * 0.6
+            (g[i] + (grey[i] - g[i]) * 0.6) * day
         } else {
             1.
         }
@@ -121,6 +127,7 @@ impl Gpu {
                 entry(6, fragment, FILTERING),
                 entry(7, fragment, texture(FLOAT, Dim::Cube)),
                 entry(8, fragment, texture(FLOAT, Dim::D2)),
+                entry(9, fragment, texture(FLOAT, Dim::D2)),
             ],
         });
         let mut material = vec![entry(0, both, UNIFORM)];
@@ -255,6 +262,7 @@ impl Gpu {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn globals_bind(
         &self,
         buffer: &wgpu::Buffer,
@@ -263,6 +271,7 @@ impl Gpu {
         sky: &wgpu::TextureView,
         probe: &wgpu::TextureView,
         weather: &wgpu::TextureView,
+        lamps: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         use wgpu::BindingResource as R;
         let resources = [
@@ -275,6 +284,7 @@ impl Gpu {
             R::Sampler(&self.sky_sampler),
             R::TextureView(probe),
             R::TextureView(weather),
+            R::TextureView(lamps),
         ];
         let entries: Vec<_> = resources
             .into_iter()
@@ -305,6 +315,7 @@ impl Gpu {
             &self.white,
             sky,
             &self.no_probe,
+            &self.black,
             &self.black,
         )
     }

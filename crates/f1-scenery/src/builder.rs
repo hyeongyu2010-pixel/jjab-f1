@@ -111,6 +111,7 @@ pub struct Builder<'a> {
     pub materials: Vec<Material>,
     pub textures: Vec<Texture>,
     pub shared: Shared,
+    pub lights: Option<crate::Lights>,
 }
 
 /// Shadow flags `(cast, receive)`.
@@ -129,6 +130,7 @@ impl<'a> Builder<'a> {
             groups: Vec::new(),
             materials: Vec::new(),
             textures: Vec::new(),
+            lights: None,
             shared: Shared {
                 vc: MaterialId(0),
                 metal: MaterialId(0),

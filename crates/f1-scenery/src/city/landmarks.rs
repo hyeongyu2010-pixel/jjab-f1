@@ -51,6 +51,8 @@ fn wheel(b: &mut Builder) {
     let white = b.std(hex("#eef0f0"), 0.45, 0.2);
     let glow = b.mat(Material {
         color: [0.6, 0.85, 1.0, 1.0],
+        shader: Shader::Glow,
+        user: super::glow(5.0, 0.0),
         emissive: [0.35, 0.75, 1.1],
         ..Default::default()
     });

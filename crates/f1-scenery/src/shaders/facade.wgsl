@@ -21,7 +21,7 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
     let style = i.b.x;
     let seed = i.b.y;
     let front = i.b.z;
-    let night = m.user[0].x;
+    let night = max(m.user[0].x, g.night.x);
     let fu = fwidth(u);
     let fy = fwidth(y);
     let q = vec2f(u, y);
@@ -104,8 +104,12 @@ fn surface_hook(s: ptr<function, Surface>, i: VsOut) {
         glass = max(glass, strip * 0.9);
     }
 
-    var lit = step(1.0 - night * 0.55, id);
+    // far away the windows melt into a few lit patches
+    let patch_id = hash2(floor(cell / vec2f(5.0, 4.0)) + floor(seed * 733.0));
+    let blur = smoothstep(0.3, 0.9, max(ff.x, ff.y));
+    var lit = mix(step(1.0 - night * 0.42, id), night * (0.03 + 0.5 * step(0.74, patch_id)), blur);
     var glow = mix(vec3f(1.0, 0.72, 0.42), vec3f(0.85, 0.92, 1.0), step(0.72, id2)) * (0.35 + 0.8 * id2);
+    glow = mix(glow, vec3f(0.70, 0.58, 0.42), blur);
     // blinds
     let blind = step(0.55, id2) * step(1.0 - 0.7 * id, (f.y - sill) / max(win.y, 0.01));
     var pane = mix(glass_c * (0.75 + 0.5 * id), vec3f(0.30, 0.29, 0.27), blind * 0.55 * step(0.5, style));
