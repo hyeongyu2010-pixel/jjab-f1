@@ -221,6 +221,8 @@ pub(crate) struct State {
     /// Globals of the six cube faces, then of the views that sample the cube.
     probe_binds: Vec<wgpu::BindGroup>,
     targets: Option<Targets>,
+    /// Composite target when the internal size is not the output's.
+    scaled: Option<([u32; 2], wgpu::TextureFormat, wgpu::TextureView)>,
     views: Vec<ViewState>,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     modules: HashMap<(u32, bool, bool), wgpu::ShaderModule>,
@@ -296,6 +298,7 @@ impl State {
             weather_map: None,
             probe_binds: Vec::new(),
             targets: None,
+            scaled: None,
             views: Vec::new(),
             pipelines: HashMap::new(),
             modules: HashMap::new(),
@@ -1247,11 +1250,35 @@ fn frame(
             Split::LeftRight => [tw / 2, th],
             Split::TopBottom => [tw, th / 2],
         };
-        let scale = q.scale * r.dynamic_scale;
-        let size = [
-            ((out[0] as f32 * scale).round() as u32).clamp(2, 7680),
-            ((out[1] as f32 * scale).round() as u32).clamp(2, 4320),
-        ];
+        let limit = state.gpu.device.limits().max_texture_dimension_2d;
+        let size = match r.resolution {
+            0 => out.map(|v| v.clamp(2, limit)),
+            lines => {
+                let full = crate::internal_size(target.size, lines, limit);
+                match r.split {
+                    Split::None => full,
+                    Split::LeftRight => [(full[0] / 2).max(2), full[1]],
+                    Split::TopBottom => [full[0], (full[1] / 2).max(2)],
+                }
+            }
+        };
+        stats.max_texture = limit;
+        // Off the target's own size, the composite is made at the internal size
+        // and then filtered to the target.
+        if size == out {
+            state.scaled = None;
+        } else if state
+            .scaled
+            .as_ref()
+            .is_none_or(|s| s.0 != size || s.1 != target.format)
+        {
+            let format = state.post.as_ref().expect("post").out_format;
+            state.scaled = Some((
+                size,
+                target.format,
+                crate::post::scaled(&state.gpu, size, format),
+            ));
+        }
         if state
             .targets
             .as_ref()
@@ -1560,6 +1587,7 @@ fn frame(
                 rays,
                 &output,
                 [origin[0], origin[1], out[0], out[1]],
+                state.scaled.as_ref().map(|s| &s.2),
                 &mut r.marks,
             );
         }

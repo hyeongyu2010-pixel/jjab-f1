@@ -246,6 +246,8 @@ fn main() -> Result<(), String> {
                 FrameInfo {
                     dt: 1. / 60.,
                     gpu_info: "그래픽 카드 · 1280×720 · 초당 60프레임",
+                    screen: [1280, 720],
+                    max_texture: 8192,
                     fps: 60.,
                 },
             );

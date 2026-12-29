@@ -485,6 +485,8 @@ impl MenuRig {
                 };
                 let an = 2.5 + k * 0.5 + orbit.yaw;
                 let dist = if car.kind == VehicleId::F1 { 7.6 } else { 6.9 };
+                // the original's distance leaves a long vehicle overflowing the view
+                let dist = dist * if car.kind.def().hl > 2.7 { 1.45 } else { 1. };
                 let mut a = at(an.sin() * -dist, 1.25 + orbit.pitch * 2.2, an.cos() * dist);
                 let mut b = at(0., if narrow { 0.28 } else { -0.12 }, 0.);
                 if narrow {

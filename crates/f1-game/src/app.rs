@@ -163,10 +163,7 @@ impl App {
             .map_or_else(|| Quality::by_key(&preset), |g| Some(g.quality(&preset)))
             .unwrap_or(Quality::MID);
         let mut r = Renderer::new(quality);
-        r.auto_resolution = match &settings.gfx {
-            Some(g) => g.auto,
-            None => quality.name != Quality::ULTRA.name && quality.name != Quality::EXTREME.name,
-        } && auto.as_ref().is_none_or(|a| a.windowed);
+        r.resolution = settings.resolution;
         let raw = Arc::new(game_raw());
         let sound = Sound::new(&settings);
         let mut ui = Ui::new(&mut r.canvas, settings, &raw)?;
@@ -484,11 +481,11 @@ impl App {
                     .as_ref()
                     .map(|g| g.quality(&preset))
                     .or_else(|| Quality::by_key(&preset));
+                let mut r = self.renderer.borrow_mut();
+                r.resolution = s.resolution;
                 if let Some(q) = quality {
-                    let mut r = self.renderer.borrow_mut();
                     r.set_quality(q);
                     self.quality = q;
-                    r.auto_resolution = s.gfx.as_ref().is_none_or(|g| g.auto);
                 }
             }
             MenuAction::SoundChanged => self.sound.settings(&self.ui.settings),
@@ -621,11 +618,14 @@ impl App {
         r.canvas.set_scale(scale);
         r.clear_frame();
         let fps = self.info.borrow().fps();
-        let gpu_info = format!("{}×{} · {:.0} FPS", size[0], size[1], fps);
+        let gpu_info = format!("창 {}×{} · {:.0} FPS", size[0], size[1], fps);
+        let max_texture = r.stats().max_texture;
         let frame = UiFrame {
             dt: dt as f32,
             gpu_info: &gpu_info,
             fps,
+            screen: size,
+            max_texture,
         };
         let output: Output = match &self.state {
             State::Menu => self.ui.frame(

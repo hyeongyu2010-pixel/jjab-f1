@@ -153,6 +153,9 @@ pub struct MenuCtx<'a> {
     pub lan: &'a mut dyn LanBackend,
     /// Graphics card, size and frame rate for the graphics dialog.
     pub gpu_info: &'a str,
+    /// The window in pixels and the graphics device's largest texture side.
+    pub screen: [u32; 2],
+    pub max_texture: u32,
     /// The weather system exists, so its selector is shown.
     pub weather_ready: bool,
     /// Connected pads: engine device id.
