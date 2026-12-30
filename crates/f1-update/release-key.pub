@@ -1,2 +1,3 @@
 # Public key that release manifests must be signed with (64 hex digits).
-# Written by scripts/make-signing-key; empty means updates are not ready.
+# Written by scripts/make-signing-key.
+1d3db1712db0676bc52be881e6c58ea81c333c8d904e367a52e9d719d5bf8761
