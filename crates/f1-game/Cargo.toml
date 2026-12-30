@@ -11,7 +11,7 @@ only_2d = false
 [dependencies]
 engine = { workspace = true, features = ["3d", "host", "testing"] }
 
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+[target.'cfg(any(windows, target_os = "macos", target_family = "wasm"))'.dependencies]
 f1-audio = { path = "../f1-audio" }
 f1-core = { path = "../f1-core" }
 f1-gen = { path = "../f1-gen" }
@@ -19,5 +19,15 @@ f1-net = { path = "../f1-net" }
 f1-render = { path = "../f1-render" }
 f1-scenery = { path = "../f1-scenery" }
 f1-ui = { path = "../f1-ui" }
-f1-update = { path = "../f1-update" }
 f1-view = { path = "../f1-view" }
+web-time = "1"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+f1-update = { path = "../f1-update" }
+
+# The browser build (scripts/build-web).
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = "=0.2.131"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "webgpu"] }

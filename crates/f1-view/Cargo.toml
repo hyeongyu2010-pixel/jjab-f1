@@ -9,6 +9,7 @@ f1-core = { path = "../f1-core" }
 f1-gen = { path = "../f1-gen" }
 f1-render = { path = "../f1-render" }
 f1-scenery = { path = "../f1-scenery" }
+web-time = "1"
 
 [dev-dependencies]
 wgpu = "31"

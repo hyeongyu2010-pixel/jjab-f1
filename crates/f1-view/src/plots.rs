@@ -2,7 +2,7 @@
 //! fed into the renderer a little each frame and dropped again far away.
 
 use std::sync::{mpsc, Arc};
-use std::time::Instant;
+use web_time::Instant;
 
 use f1_core::city::City;
 use f1_render::{Quality, Renderer};
@@ -78,12 +78,19 @@ impl Plots {
                 city.circuits[k].terrain.clone(),
             );
             let detail = detail(quality);
-            let job = std::thread::Builder::new().name("plot".into());
-            let started = job.spawn(move || {
+            let build = move || {
                 // Nobody waits for it any more if this fails.
                 let _ = send.send(f1_scenery::build(&track, &terrain, detail));
-            });
-            if started.is_err() {
+            };
+            // A browser has no threads: the circuit is built in this frame.
+            #[cfg(target_family = "wasm")]
+            build();
+            #[cfg(not(target_family = "wasm"))]
+            if std::thread::Builder::new()
+                .name("plot".into())
+                .spawn(build)
+                .is_err()
+            {
                 return;
             }
             self.active = Some((k, Stage::Building(receive)));

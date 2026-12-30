@@ -491,6 +491,11 @@ dependencies = [
  "f1-ui",
  "f1-update",
  "f1-view",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "wgpu",
 ]
 
 [[package]]
@@ -560,6 +565,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ttf-parser",
+ "web-time",
  "wgpu",
 ]
 
@@ -588,6 +594,7 @@ dependencies = [
  "png 0.18.1",
  "pollster",
  "serde_json",
+ "web-time",
  "wgpu",
 ]
 
@@ -1964,6 +1971,16 @@ name = "web-sys"
 version = "0.3.108"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c9d4be7b2cd23cc3846041f92aad9858065ac34a8c384770c82e5f6a5a2f937"
+dependencies = [
+ "js-sys",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "web-time"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",

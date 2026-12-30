@@ -85,6 +85,15 @@ impl Scene {
 /// `new Scenery(gfx, T, G).build()`.
 pub fn build(track: &Track, terrain: &Terrain, detail: Detail) -> Scene {
     let mut b = Builder::new(track, terrain, detail);
+    // A browser has no threads.
+    #[cfg(target_family = "wasm")]
+    let prof = {
+        for t in tex::base_textures(detail.aniso) {
+            b.tex(t);
+        }
+        laps::speed_profile(track)
+    };
+    #[cfg(not(target_family = "wasm"))]
     let prof = std::thread::scope(|s| {
         let prof = s.spawn(|| laps::speed_profile(track));
         for t in tex::base_textures(detail.aniso) {

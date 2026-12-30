@@ -1,4 +1,11 @@
 //! `f1-render` as the engine's GPU renderer, with GPU timing for `--stats`.
+#[cfg(target_family = "wasm")]
+pub use crate::web::gpu::SharedGpuRenderer;
+#[cfg(target_family = "wasm")]
+use crate::web::gpu::{wgpu, GpuFrame, GpuRenderer};
+#[cfg(not(target_family = "wasm"))]
+pub use engine::gpu::SharedGpuRenderer;
+#[cfg(not(target_family = "wasm"))]
 use engine::gpu::{wgpu, GpuFrame, GpuRenderer};
 use f1_render::{Marks, RenderTarget, Renderer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,8 +16,8 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
-    time::Instant,
 };
+use web_time::Instant;
 
 /// What the hook and the game share besides the renderer.
 #[derive(Default)]

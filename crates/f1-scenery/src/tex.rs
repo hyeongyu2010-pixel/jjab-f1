@@ -152,26 +152,36 @@ pub fn base_textures(aniso: u32) -> [Texture; 4] {
             .map(|(&a, &b)| (f64::from(a) * 0.7 + f64::from(b) * 0.3) as f32)
             .collect()
     };
+    let noise = || noise_tex(aniso, &f1, &f2);
+    let gravel = || {
+        let c2 = cells(90, 11);
+        let c3 = cells(34, 77);
+        let gr: Vec<f32> = (0..S * S)
+            .map(|i| {
+                jsmath::max(f64::from(c3[i]), f64::from(c2[(i + 9000) % (S * S)]) * 0.6) as f32
+            })
+            .collect();
+        let asphalt = data("asphalt", normals(&mix(&c2, &f2), 2.2), aniso);
+        (asphalt, data("gravel", normals(&gr, 3.4), aniso))
+    };
+    let grass = || {
+        data(
+            "grass",
+            normals(&mix(&field(3, 90, 5, 0.7), &f2), 3.2),
+            aniso,
+        )
+    };
+    // A browser has no threads.
+    #[cfg(target_family = "wasm")]
+    {
+        let (asphalt, gravel) = gravel();
+        [noise(), asphalt, gravel, grass()]
+    }
+    #[cfg(not(target_family = "wasm"))]
     std::thread::scope(|s| {
-        let noise = s.spawn(|| noise_tex(aniso, &f1, &f2));
-        let gravel = s.spawn(|| {
-            let c2 = cells(90, 11);
-            let c3 = cells(34, 77);
-            let gr: Vec<f32> = (0..S * S)
-                .map(|i| {
-                    jsmath::max(f64::from(c3[i]), f64::from(c2[(i + 9000) % (S * S)]) * 0.6) as f32
-                })
-                .collect();
-            let asphalt = data("asphalt", normals(&mix(&c2, &f2), 2.2), aniso);
-            (asphalt, data("gravel", normals(&gr, 3.4), aniso))
-        });
-        let grass = s.spawn(|| {
-            data(
-                "grass",
-                normals(&mix(&field(3, 90, 5, 0.7), &f2), 3.2),
-                aniso,
-            )
-        });
+        let noise = s.spawn(noise);
+        let gravel = s.spawn(gravel);
+        let grass = s.spawn(grass);
         let noise = noise.join().expect("noise");
         let (asphalt, gravel) = gravel.join().expect("asphalt");
         [noise, asphalt, gravel, grass.join().expect("grass")]

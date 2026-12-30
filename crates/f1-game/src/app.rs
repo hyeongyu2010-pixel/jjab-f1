@@ -14,6 +14,7 @@ mod script;
 use crate::auto::Auto;
 use crate::camera::{MenuRig, Orbit, Rig};
 use crate::effects::Effects;
+use crate::gpu::SharedGpuRenderer;
 use crate::gpu::{FrameInfo, Hook};
 use crate::rumble::Rumble;
 use crate::setup::{self, Built, Circuit, Progress};
@@ -22,7 +23,6 @@ use crate::store::Store;
 use engine::{
     actions::PhysicalInput,
     audio::{AudioControl, Mixer, Profile},
-    gpu::SharedGpuRenderer,
     host::{Cursor, Flow, UiInput},
     runtime::{Game, Runtime, Tick},
     world::World as EngineWorld,
@@ -42,10 +42,12 @@ use f1_ui::{Command, FrameInfo as UiFrame, Output, Screen, Ui};
 use f1_view::plots::Plots;
 use f1_view::scenery::{self, SceneryFrame, SceneryLoader, SceneryView};
 use f1_view::world::{Draw, Eye, WorldView};
-use std::{cell::RefCell, rc::Rc, sync::mpsc, sync::Arc, time::Instant};
+use std::{cell::RefCell, rc::Rc, sync::mpsc, sync::Arc};
+use web_time::Instant;
 
 #[path = "lan.rs"]
 pub(crate) mod lan;
+#[cfg_attr(target_family = "wasm", path = "app/update_web.rs")]
 pub(crate) mod update;
 
 /// The original never simulates more than 50 ms in one frame.
@@ -287,6 +289,8 @@ impl App {
     }
 
     fn poll_loading(&mut self) {
+        #[cfg(target_family = "wasm")]
+        setup::run_pending();
         let State::Loading(l) = &mut self.state else {
             return;
         };
@@ -372,8 +376,8 @@ impl App {
         let Some(circuit) = &self.circuit else { return };
         let seed = self.auto.as_ref().map_or_else(
             || {
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
                     .map_or(1, |t| t.subsec_nanos())
             },
             |_| 1,
@@ -1069,6 +1073,7 @@ impl Game for App {
         true
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn gpu_renderer(&mut self) -> Option<SharedGpuRenderer> {
         Some(self.hook.clone())
     }
@@ -1094,6 +1099,14 @@ fn stands(w: &World, at: DVec3) -> f64 {
         let dz = f64::from(w.track.pz[i]) - at.z;
         f64::max(best, 1. - dx.hypot(dz) / 130.)
     })
+}
+
+#[cfg(target_family = "wasm")]
+impl App {
+    /// What the page draws each frame with.
+    pub(crate) fn hook(&self) -> SharedGpuRenderer {
+        self.hook.clone()
+    }
 }
 
 /// The game on the engine's runtime.

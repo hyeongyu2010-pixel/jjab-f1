@@ -190,22 +190,45 @@ pub fn load(
         .ok_or_else(|| format!("unknown track {id}"))?;
     let meta = circuit(&id).ok_or_else(|| format!("unknown circuit {id}"))?;
     let (send, receive) = mpsc::channel();
+    let build = move || {
+        // A closed channel means the game no longer wants the circuit.
+        let building = format!("{} 짓는 중", meta.name);
+        let _ = send.send(Progress::Step(building, 0.06));
+        let track = Arc::new(Track::new(&raw[index], meta));
+        let _ = send.send(Progress::Step("지형 계산".into(), 0.16));
+        let terrain = Arc::new(Terrain::new(&track));
+        let _ = send.send(Progress::Step("노면 만들기".into(), 0.26));
+        let scene = sc::build(&track, &terrain, detail);
+        let _ = send.send(Progress::Done(Box::new(Built {
+            circuit: Circuit { track, terrain },
+            scene,
+        })));
+    };
+    #[cfg(not(target_family = "wasm"))]
     std::thread::Builder::new()
         .name("circuit".into())
-        .spawn(move || {
-            // A closed channel means the game no longer wants the circuit.
-            let building = format!("{} 짓는 중", meta.name);
-            let _ = send.send(Progress::Step(building, 0.06));
-            let track = Arc::new(Track::new(&raw[index], meta));
-            let _ = send.send(Progress::Step("지형 계산".into(), 0.16));
-            let terrain = Arc::new(Terrain::new(&track));
-            let _ = send.send(Progress::Step("노면 만들기".into(), 0.26));
-            let scene = sc::build(&track, &terrain, detail);
-            let _ = send.send(Progress::Done(Box::new(Built {
-                circuit: Circuit { track, terrain },
-                scene,
-            })));
-        })
+        .spawn(build)
         .map_err(|e| format!("loading thread: {e}"))?;
+    // A browser has no threads: build after the loading screen has been shown.
+    #[cfg(target_family = "wasm")]
+    PENDING.set(Some((2, Box::new(build))));
     Ok(receive)
+}
+
+#[cfg(target_family = "wasm")]
+type Job = (u8, Box<dyn FnOnce()>);
+
+#[cfg(target_family = "wasm")]
+std::thread_local! {
+    static PENDING: std::cell::RefCell<Option<Job>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Called once a frame while loading.
+#[cfg(target_family = "wasm")]
+pub fn run_pending() {
+    match PENDING.take() {
+        Some((0, build)) => build(),
+        Some((frames, build)) => PENDING.set(Some((frames - 1, build))),
+        None => {}
+    }
 }

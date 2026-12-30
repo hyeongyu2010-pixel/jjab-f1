@@ -69,6 +69,10 @@ impl Menu {
         ctx: &mut MenuCtx,
         c: &mut Col,
     ) {
+        if cfg!(target_family = "wasm") {
+            c.note(p, "LAN 멀티플레이는 exe 버전에서만 됩니다.");
+            return;
+        }
         match ctx.lan.lobby() {
             None => self.rooms(g, p, ctx, c),
             Some(l) => self.lobby(g, p, ctx, c, l),

@@ -9,7 +9,33 @@ fn host_error(e: i32) -> String {
     format!("host error {e}")
 }
 
+/// Play in a browser page.
+#[cfg(target_family = "wasm")]
+pub fn web() -> Result<(), String> {
+    let mut store = Store::open().ok();
+    let settings = store
+        .as_mut()
+        .map_or_else(default_settings, Store::settings);
+    let mut game = App::new(settings, None)?;
+    game.store = store;
+    let (mut app, mut audio) = create(game);
+    crate::web::install(app.game.hook());
+    engine::host::run(
+        &mut app,
+        &mut audio,
+        engine::host::Options {
+            title: c"JJAB F1",
+            ui: true,
+            mouse_look: true,
+            ..Default::default()
+        },
+    )
+    .map_err(host_error)?;
+    Ok(())
+}
+
 /// Play in a window.
+#[cfg(not(target_family = "wasm"))]
 pub fn play(quality: Option<String>) -> Result<(), String> {
     // A store that cannot be opened only costs the saved settings.
     let mut store = Store::open().map_err(|e| eprintln!("{e}")).ok();
@@ -44,6 +70,7 @@ pub fn play(quality: Option<String>) -> Result<(), String> {
 }
 
 /// The engine's `--engine-test` requests, without a window.
+#[cfg(not(target_family = "wasm"))]
 pub fn engine_test() -> std::process::ExitCode {
     engine::testing::command(
         |_, _| create(App::new(default_settings(), None).expect("game setup")),

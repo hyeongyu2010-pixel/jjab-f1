@@ -269,28 +269,34 @@ fn field(x: f64, z: f64) -> f64 {
 
 pub(super) fn place() -> Vec<Placed> {
     let raw = all_raw();
-    std::thread::scope(|s| {
-        let jobs: Vec<_> = PLOTS
-            .iter()
-            .map(|p| {
-                let raw = raw.iter().find(|r| r.id == p.id).expect("circuit data");
-                let meta = circuit(p.id).expect("circuit");
-                s.spawn(move || Placed::new(p, Track::new(raw, meta)))
-            })
-            .collect();
-        let mut all: Vec<Placed> = jobs
-            .into_iter()
+    let one = |p: &'static Plot| {
+        let raw = raw.iter().find(|r| r.id == p.id).expect("circuit data");
+        let meta = circuit(p.id).expect("circuit");
+        Placed::new(p, Track::new(raw, meta))
+    };
+    // A browser has no threads.
+    #[cfg(target_family = "wasm")]
+    let mut all: Vec<Placed> = PLOTS.iter().map(one).collect();
+    #[cfg(not(target_family = "wasm"))]
+    let mut all: Vec<Placed> = std::thread::scope(|s| {
+        let jobs: Vec<_> = PLOTS.iter().map(|p| s.spawn(move || one(p))).collect();
+        jobs.into_iter()
             .map(|j| j.join().expect("placed circuit"))
-            .collect();
-        // 길이 남의 구역 가장자리도 지난다
-        let roads: Vec<[f64; 3]> = all.iter().flat_map(|c| c.road.iter().copied()).collect();
-        std::thread::scope(|s| {
-            for c in &mut all {
-                s.spawn(|| c.bed(&roads));
-            }
-        });
-        all
-    })
+            .collect()
+    });
+    // 길이 남의 구역 가장자리도 지난다
+    let roads: Vec<[f64; 3]> = all.iter().flat_map(|c| c.road.iter().copied()).collect();
+    #[cfg(target_family = "wasm")]
+    for c in &mut all {
+        c.bed(&roads);
+    }
+    #[cfg(not(target_family = "wasm"))]
+    std::thread::scope(|s| {
+        for c in &mut all {
+            s.spawn(|| c.bed(&roads));
+        }
+    });
+    all
 }
 
 /// 샘플 `(번호, 제곱 거리)`에서 서로 떨어진 가까운 구간을 셋까지 고른다.
